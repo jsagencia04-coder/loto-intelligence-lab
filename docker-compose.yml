@@ -1,0 +1,64 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: loto
+      POSTGRES_USER: loto
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["127.0.0.1:5432:5432"]   # apenas loopback (desenvolvimento/backup)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loto -d loto"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://loto:${POSTGRES_PASSWORD}@db:5432/loto
+    depends_on:
+      db: { condition: service_healthy }
+
+  scheduler:
+    # Atualização automática de resultados: a cada 30 min, das 20h às 23h59 (sorteios às 21h), e às 9h.
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://loto:${POSTGRES_PASSWORD}@db:5432/loto
+    depends_on: [backend]
+    entrypoint: ["sh", "scripts/scheduler.sh"]
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_INTERNAL_URL: http://backend:8000
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost}
+        NEXT_PUBLIC_AB_ENABLED: ${NEXT_PUBLIC_AB_ENABLED:-0}
+        NEXT_PUBLIC_ANALYTICS_SRC: ${NEXT_PUBLIC_ANALYTICS_SRC:-}
+        NEXT_PUBLIC_ANALYTICS_DOMAIN: ${NEXT_PUBLIC_ANALYTICS_DOMAIN:-}
+        NEXT_PUBLIC_CONTACT_EMAIL: ${NEXT_PUBLIC_CONTACT_EMAIL:-}
+        NEXT_PUBLIC_LEGAL_NAME: ${NEXT_PUBLIC_LEGAL_NAME:-}
+        NEXT_PUBLIC_DPO_EMAIL: ${NEXT_PUBLIC_DPO_EMAIL:-}
+    restart: unless-stopped
+    depends_on: [backend]
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./infra/certbot/conf:/etc/letsencrypt:ro
+      - ./infra/certbot/www:/var/www/certbot:ro
+    depends_on: [frontend, backend]
+    profiles: ["production"]
+
+volumes:
+  pgdata:

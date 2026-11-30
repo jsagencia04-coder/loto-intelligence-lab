@@ -1,0 +1,53 @@
+export const SITE = {
+  name: "LOTO INTELLIGENCE LAB",
+  tagline: "Menos palpites. Mais método.",
+  description:
+    "Laboratório de inteligência estatística aplicada às loterias: dados oficiais, probabilidades exatas, testes de hipóteses, simulação e auditoria. Sem previsões, sem promessas de ganho.",
+  url: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
+};
+
+export const LOTTERIES = [
+  { slug: "lotofacil", name: "Lotofácil", available: true },
+  { slug: "megasena", name: "Mega-Sena", available: false },
+  { slug: "quina", name: "Quina", available: false },
+  { slug: "lotomania", name: "Lotomania", available: false },
+  { slug: "duplasena", name: "Dupla Sena", available: false },
+  { slug: "timemania", name: "Timemania", available: false },
+  { slug: "diadesorte", name: "Dia de Sorte", available: false },
+  { slug: "supersete", name: "Super Sete", available: false },
+] as const;
+
+export const FAQ = [
+  {
+    q: "O sistema prevê os próximos números?",
+    a: "Não. Os sorteios são eventos aleatórios e independentes. A plataforma descreve o histórico, testa hipóteses e calcula probabilidades exatas, mas nenhum método consegue prever o resultado de um concurso.",
+  },
+  {
+    q: "A inteligência artificial consegue descobrir os números vencedores?",
+    a: "Não. A IA do laboratório interpreta resultados de funções matemáticas executadas pelo servidor. Ela não calcula probabilidades por conta própria, não inventa dados e não faz previsões.",
+  },
+  {
+    q: "Como são calculadas as probabilidades?",
+    a: "Por combinatória exata. Na Lotofácil, existem C(25,15) = 3.268.760 combinações possíveis, e a chance de acertos segue a distribuição hipergeométrica. Para carteiras, o sistema enumera todos os resultados possíveis.",
+  },
+  {
+    q: "Os resultados são oficiais?",
+    a: "Os concursos exibidos no laboratório são importados da fonte oficial da CAIXA, com registro de fonte e horário de importação. Qualquer conteúdo simulado ou de exemplo é identificado como tal.",
+  },
+  {
+    q: "O que é backtesting?",
+    a: "É testar uma estratégia no passado sem deixar que ela veja o futuro: a cada concurso, ela usa apenas os dados anteriores e é comparada com carteiras aleatórias de mesmo custo.",
+  },
+  {
+    q: "Como funciona o simulador?",
+    a: "O simulador Monte Carlo sorteia milhares de concursos fictícios uniformes e mede como uma carteira se comporta. Sempre que existe cálculo exato, ele é mostrado ao lado para validar a simulação.",
+  },
+  {
+    q: "É possível comparar diferentes estratégias?",
+    a: "Sim. O backtesting compara estratégias com orçamento equivalente e informa se a diferença é estatisticamente distinguível do acaso. Até hoje, a teoria indica que nenhuma estratégia de escolha de dezenas muda o valor esperado de uma aposta.",
+  },
+  {
+    q: "A plataforma garante ganhos?",
+    a: "Não. Nenhuma ferramenta garante ganhos em loterias. O objetivo é entender o acaso com transparência matemática. Jogue com responsabilidade e apenas se for maior de 18 anos.",
+  },
+];

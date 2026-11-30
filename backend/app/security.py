@@ -1,0 +1,75 @@
+"""Autenticação: senhas com bcrypt, sessão por JWT em cookie httpOnly.
+
+Proteção CSRF: cookie SameSite=Strict + toda rota que altera estado exige
+corpo JSON ou multipart enviado pelo próprio frontend (mesma origem via Nginx).
+"""
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime, timedelta, timezone
+
+import bcrypt
+from fastapi import Depends, HTTPException, Request, status
+from jose import JWTError, jwt
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_db
+from app.models import User
+
+COOKIE = "lil_session"
+ALG = "HS256"
+
+
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode()[:72], bcrypt.gensalt(rounds=12)).decode()
+
+
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode()[:72], hashed.encode())
+    except ValueError:
+        return False
+
+
+def create_token(user: User) -> str:
+    s = get_settings()
+    exp = datetime.now(timezone.utc) + timedelta(minutes=s.access_token_minutes)
+    return jwt.encode({"sub": str(user.id), "role": user.role, "exp": exp}, s.secret_key, algorithm=ALG)
+
+
+def ip_hash(request: Request) -> str:
+    ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
+    return hashlib.sha256((get_settings().secret_key + ip).encode()).hexdigest()
+
+
+def _user_from_request(request: Request, db: Session) -> User | None:
+    token = request.cookies.get(COOKIE)
+    auth = request.headers.get("authorization", "")
+    if not token and auth.lower().startswith("bearer "):
+        token = auth[7:]
+    if not token:
+        return None
+    try:
+        data = jwt.decode(token, get_settings().secret_key, algorithms=[ALG])
+    except JWTError:
+        return None
+    u = db.get(User, int(data["sub"]))
+    return u if u and u.role != "deleted" else None
+
+
+def optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+    return _user_from_request(request, db)
+
+
+def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    u = _user_from_request(request, db)
+    if not u:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Autenticação necessária")
+    return u
+
+
+def require_admin(user: User = Depends(current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Acesso restrito a administradores")
+    return user

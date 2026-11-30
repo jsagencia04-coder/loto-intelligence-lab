@@ -1,0 +1,86 @@
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.data import rules_or_404
+from app.db import get_db
+from app.engine.audit import evaluate_pending
+from app.ingestion import service
+from app.lotteries.registry import list_lotteries
+from app.models import Draw, DrawRevision, ImportLog, User
+from app.security import require_admin
+
+router = APIRouter(prefix="/api", tags=["dados"])
+
+
+@router.get("/lotteries")
+def lotteries():
+    return list_lotteries()
+
+
+@router.get("/draws/{lottery}")
+def draws(lottery: str, limit: int = Query(20, ge=1, le=500), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+    rules_or_404(lottery)
+    total = db.scalar(select(func.count()).select_from(Draw).where(Draw.lottery == lottery))
+    rows = db.scalars(select(Draw).where(Draw.lottery == lottery).order_by(Draw.contest.desc()).offset(offset).limit(limit)).all()
+    return {
+        "total": total,
+        "official": True,
+        "items": [{"contest": d.contest, "date": str(d.draw_date) if d.draw_date else None, "numbers": sorted(d.numbers),
+                   "source": d.source, "imported_at": d.imported_at.isoformat()} for d in rows],
+    }
+
+
+@router.get("/integrity/{lottery}")
+def integrity(lottery: str, db: Session = Depends(get_db)):
+    rules_or_404(lottery)
+    return service.integrity(db, lottery)
+
+
+@router.post("/ingestion/{lottery}/sync")
+def sync(lottery: str, max_fetch: int = Query(50, ge=1, le=500), db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    rules_or_404(lottery)
+    lg = service.sync_caixa(db, lottery, max_fetch=max_fetch)
+    evaluated = evaluate_pending(db, lottery)
+    return {"import": service._log_dict(lg), "audit_outcomes_recorded": evaluated}
+
+
+@router.post("/ingestion/{lottery}/csv")
+async def upload_csv(lottery: str, file: UploadFile = File(...), strict: bool = True,
+                     db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    rules_or_404(lottery)
+    raw = await file.read(5_000_001)
+    if len(raw) > 5_000_000:
+        raise HTTPException(413, "Arquivo maior que 5 MB")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1")
+    lg = service.import_csv(db, lottery, text, filename=(file.filename or "upload.csv")[:200], strict=strict)
+    evaluated = evaluate_pending(db, lottery)
+    return {"import": service._log_dict(lg), "audit_outcomes_recorded": evaluated}
+
+
+@router.get("/ingestion/{lottery}/logs")
+def logs(lottery: str, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    rows = db.scalars(select(ImportLog).where(ImportLog.lottery == lottery).order_by(ImportLog.id.desc()).limit(50)).all()
+    return [service._log_dict(r) for r in rows]
+
+
+@router.get("/ingestion/{lottery}/revisions")
+def revisions(lottery: str, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    rows = db.execute(select(DrawRevision, Draw.contest).join(Draw, Draw.id == DrawRevision.draw_id)
+                      .where(Draw.lottery == lottery).order_by(DrawRevision.id.desc()).limit(100)).all()
+    return [{"id": r.id, "contest": c, "old": r.old_numbers, "new": r.new_numbers, "source": r.source,
+             "status": r.status, "detected_at": r.detected_at.isoformat()} for r, c in rows]
+
+
+@router.post("/ingestion/revisions/{rid}/{action}")
+def resolve(rid: int, action: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    if action not in ("apply", "reject"):
+        raise HTTPException(422, "Ação deve ser apply ou reject")
+    try:
+        r = service.apply_revision(db, rid, admin.id, action == "apply")
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+    return {"id": r.id, "status": r.status}

@@ -1,0 +1,9 @@
+.env
+__pycache__/
+.pytest_cache/
+backend/.cache/
+frontend/node_modules/
+frontend/.next/
+frontend/*.tsbuildinfo
+backups/
+infra/certbot/

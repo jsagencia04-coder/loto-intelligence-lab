@@ -1,0 +1,176 @@
+"""LOTO AI ANALYST — assistente que só responde com base em ferramentas reais.
+
+A IA não calcula probabilidades: ela chama as funções do backend
+(motor exato, estatística, gerador, simulador, backtesting) e interpreta os
+resultados retornados.
+"""
+from __future__ import annotations
+
+import json
+import logging
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.ai.provider import AIProvider
+from app.config import get_settings
+from app.data import load_draws, rules_or_404
+from app.engine import backtest, generator, hypothesis, montecarlo, probability, stats
+from app.engine.features import FEATURES
+from app.ingestion.service import integrity
+from app.models import Draw, StrategyRecord
+from app.schemas import clean
+
+log = logging.getLogger("loto.ai")
+
+SYSTEM = """Você é o LOTO AI ANALYST, analista estatístico do LOTO INTELLIGENCE LAB.
+
+Regras inegociáveis:
+1. Todo número que você citar deve vir de uma ferramenta chamada nesta conversa. Nunca estime probabilidades nem invente dados.
+2. Se a base de dados estiver vazia ou insuficiente, diga isso claramente e sugira importar os resultados oficiais.
+3. Sorteios são aleatórios e independentes. Frequência passada não altera a probabilidade futura. Nunca apresente previsões, "dezenas quentes que vão sair" ou garantias.
+4. Ao falar de filtros ou carteiras otimizadas, deixe claro que cada aposta simples mantém 1 em 3.268.760 de acertar 15 dezenas.
+5. Significância estatística não é vantagem financeira. Mencione limitações e correções para múltiplos testes.
+6. Distinga sempre resultados simulados de resultados oficiais.
+7. Responda em português do Brasil, de forma objetiva, citando método, amostra e limitações.
+"""
+
+TOOLS = [
+    {"name": "database_status", "description": "Estado e integridade da base de resultados oficiais (total, período, lacunas, última importação).",
+     "parameters": {"type": "object", "properties": {"lottery": {"type": "string", "default": "lotofacil"}}}},
+    {"name": "latest_draws", "description": "Últimos concursos oficiais.",
+     "parameters": {"type": "object", "properties": {"lottery": {"type": "string", "default": "lotofacil"}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}}},
+    {"name": "statistical_analysis", "description": "Executa uma análise estatística sobre resultados oficiais. analysis: frequency, gaps, repeats, pairs, uniformity, runs, windows, anomalies, stability. last: 10, 50, 100, 500 ou omitido (histórico completo).",
+     "parameters": {"type": "object", "required": ["analysis"], "properties": {
+         "lottery": {"type": "string", "default": "lotofacil"},
+         "analysis": {"type": "string", "enum": ["frequency", "gaps", "repeats", "pairs", "uniformity", "runs", "windows", "anomalies", "stability"]},
+         "last": {"type": "integer", "enum": [10, 50, 100, 500]}}}},
+    {"name": "feature_distribution", "description": f"Distribuição observada vs. teórica exata de uma característica: {', '.join(FEATURES)}.",
+     "parameters": {"type": "object", "required": ["feature"], "properties": {
+         "lottery": {"type": "string", "default": "lotofacil"}, "feature": {"type": "string", "enum": list(FEATURES)},
+         "last": {"type": "integer", "enum": [10, 50, 100, 500]}}}},
+    {"name": "bet_probability", "description": "Probabilidades exatas e custo de uma aposta com N dezenas marcadas.",
+     "parameters": {"type": "object", "required": ["picked"], "properties": {"lottery": {"type": "string", "default": "lotofacil"}, "picked": {"type": "integer"}}}},
+    {"name": "portfolio_probability", "description": "Probabilidades exatas de uma carteira de apostas simples (enumeração completa).",
+     "parameters": {"type": "object", "required": ["games"], "properties": {"lottery": {"type": "string", "default": "lotofacil"},
+                                                                        "games": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}}}}},
+    {"name": "budget_coverage", "description": "Relação entre orçamento em R$ e cobertura combinatória.",
+     "parameters": {"type": "object", "required": ["budget"], "properties": {"lottery": {"type": "string", "default": "lotofacil"}, "budget": {"type": "number"}}}},
+    {"name": "generate_portfolio", "description": "Gera carteira (mode: random, configurable, optimized) com filtros opcionais e orçamento.",
+     "parameters": {"type": "object", "required": ["mode", "games"], "properties": {
+         "lottery": {"type": "string", "default": "lotofacil"}, "mode": {"type": "string", "enum": ["random", "configurable", "optimized"]},
+         "games": {"type": "integer", "minimum": 1, "maximum": 50}, "budget": {"type": "number"}, "seed": {"type": "integer"},
+         "filters": {"type": "object", "description": "odd [min,max], primes [min,max], sum [min,max], max_consecutive int, include [..], exclude [..]"}}}},
+    {"name": "monte_carlo", "description": "Simulação Monte Carlo (resultados SIMULADOS) de uma carteira.",
+     "parameters": {"type": "object", "required": ["games"], "properties": {
+         "lottery": {"type": "string", "default": "lotofacil"}, "games": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}},
+         "simulations": {"type": "integer", "minimum": 1000, "maximum": 300000}, "seed": {"type": "integer"}}}},
+    {"name": "hypothesis_test", "description": "Laboratório de hipóteses com validação temporal. type: feature_distribution | feature_value_rate | number_frequency.",
+     "parameters": {"type": "object", "required": ["type"], "properties": {
+         "lottery": {"type": "string", "default": "lotofacil"},
+         "type": {"type": "string", "enum": list(hypothesis.HYPOTHESIS_TYPES)}, "feature": {"type": "string", "enum": list(FEATURES)},
+         "value": {"type": "integer"}, "number": {"type": "integer"}, "family_size": {"type": "integer"}, "statement": {"type": "string"}}}},
+    {"name": "backtest", "description": "Backtesting walk-forward de uma estratégia contra carteiras aleatórias de mesmo custo. strategy: random, hot, cold, filters.",
+     "parameters": {"type": "object", "required": ["strategy", "games", "train_size"], "properties": {
+         "lottery": {"type": "string", "default": "lotofacil"}, "strategy": {"type": "string", "enum": list(backtest.STRATEGIES)},
+         "games": {"type": "integer", "minimum": 1, "maximum": 50}, "train_size": {"type": "integer"},
+         "params": {"type": "object"}, "max_steps": {"type": "integer", "maximum": 500}, "seed": {"type": "integer"}}}},
+    {"name": "audit_records", "description": "Lista registros públicos de estratégias pré-registradas e seus resultados posteriores.",
+     "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "maximum": 50}}}},
+]
+
+
+def _filters(f: dict | None):
+    if not f:
+        return None
+    f = dict(f)
+    for k in ("odd", "primes", "sum"):
+        if k in f and f[k] is not None:
+            f[k] = tuple(f[k])
+    allowed = set(generator.Filters.__dataclass_fields__)
+    return generator.Filters(**{k: v for k, v in f.items() if k in allowed})
+
+
+def execute(db: Session, name: str, a: dict) -> dict:
+    lot = a.get("lottery", "lotofacil")
+    if name == "audit_records":
+        rows = db.scalars(select(StrategyRecord).where(StrategyRecord.is_public.is_(True)).order_by(StrategyRecord.seq.desc()).limit(min(int(a.get("limit", 20)), 50))).all()
+        return {"records": [{"id": r.id, "algorithm": r.algorithm, "reference_contest": r.reference_contest, "games": len(r.games), "hash": r.hash} for r in rows]}
+    rules = rules_or_404(lot)
+    if name == "database_status":
+        return integrity(db, lot)
+    if name == "latest_draws":
+        rows = db.scalars(select(Draw).where(Draw.lottery == lot).order_by(Draw.contest.desc()).limit(min(int(a.get("limit", 10)), 50))).all()
+        return {"official": True, "draws": [{"contest": d.contest, "date": str(d.draw_date), "numbers": sorted(d.numbers)} for d in rows]}
+    if name == "statistical_analysis":
+        from app.api.analysis import ANALYSES
+        draws, c, d = load_draws(db, lot, a.get("last"), min_draws=2)
+        return ANALYSES[a["analysis"]](rules, draws, contests=c, dates=d)
+    if name == "feature_distribution":
+        draws, c, d = load_draws(db, lot, a.get("last"), min_draws=2)
+        return stats.feature_distribution(rules, draws, a["feature"], c, d)
+    if name == "bet_probability":
+        return probability.multiple_bet_report(rules, int(a["picked"]))
+    if name == "portfolio_probability":
+        return probability.portfolio_exact(rules, a["games"])
+    if name == "budget_coverage":
+        return probability.budget_coverage(rules, a["budget"])
+    if name == "generate_portfolio":
+        return generator.generate(rules, a["mode"], int(a["games"]), _filters(a.get("filters")), a.get("budget"), a.get("seed"), time_limit_s=8)
+    if name == "monte_carlo":
+        return montecarlo.simulate(rules, a["games"], int(a.get("simulations", 50_000)), seed=int(a.get("seed", 0)), compare_random=5)
+    if name == "hypothesis_test":
+        draws, c, _ = load_draws(db, lot, min_draws=60)
+        spec = hypothesis.HypothesisSpec(type=a["type"], feature=a.get("feature"), value=a.get("value"), number=a.get("number"),
+                                         family_size=int(a.get("family_size", 1)), statement=a.get("statement", ""), null_reps=100)
+        return hypothesis.run_hypothesis(rules, draws, spec, c)
+    if name == "backtest":
+        draws, c, _ = load_draws(db, lot, min_draws=int(a["train_size"]) + 1)
+        r = backtest.walk_forward(rules, draws, c, a["strategy"], a.get("params", {}), int(a["games"]), int(a["train_size"]),
+                                  int(a.get("seed", 0)), baseline_reps=10, max_steps=min(int(a.get("max_steps", 200)), 500))
+        r.pop("per_step", None)
+        return r
+    raise ValueError(f"Ferramenta desconhecida: {name}")
+
+
+def _serialize(result, limit: int = 14_000) -> str:
+    s = json.dumps(clean(result), ensure_ascii=False, default=str)
+    return s if len(s) <= limit else s[:limit] + '…"[resultado truncado]"'
+
+
+def chat(db: Session, provider: AIProvider, message: str, history: list[dict]) -> dict:
+    s = get_settings()
+    msgs = [{"role": m["role"], "text": str(m.get("text", ""))[:4000]} for m in history if m.get("role") in ("user", "assistant")]
+    msgs.append({"role": "user", "text": message})
+    trace = []
+    for _ in range(s.ai_max_tool_rounds):
+        resp = provider.complete(SYSTEM, msgs, TOOLS)
+        if not resp.tool_calls:
+            return {
+                "answer": resp.text,
+                "tool_calls": trace,
+                "data_sources": sorted({t["name"] for t in trace}),
+                "grounded": bool(trace),
+                "model": resp.model,
+                "provider": provider.name,
+                "disclaimer": "Respostas baseadas em funções matemáticas do backend. Sorteios são aleatórios; nenhuma análise garante resultados.",
+            }
+        msgs.append({"role": "assistant", "text": resp.text, "tool_calls": resp.tool_calls})
+        results = []
+        for call in resp.tool_calls:
+            try:
+                out = execute(db, call["name"], call.get("args") or {})
+                results.append({"id": call["id"], "content": _serialize(out)})
+                trace.append({"name": call["name"], "args": call.get("args"), "ok": True})
+            except HTTPException as e:
+                results.append({"id": call["id"], "content": json.dumps({"error": e.detail}, ensure_ascii=False, default=str), "error": True})
+                trace.append({"name": call["name"], "args": call.get("args"), "ok": False, "error": str(e.detail)})
+            except Exception as e:  # noqa: BLE001
+                log.warning("tool error", extra={"tool": call["name"], "error": str(e)})
+                results.append({"id": call["id"], "content": json.dumps({"error": str(e)}, ensure_ascii=False), "error": True})
+                trace.append({"name": call["name"], "args": call.get("args"), "ok": False, "error": str(e)})
+        msgs.append({"role": "tool", "results": results})
+    return {"answer": "Limite de etapas de análise atingido. Reformule a pergunta de forma mais específica.",
+            "tool_calls": trace, "data_sources": sorted({t["name"] for t in trace}), "grounded": bool(trace),
+            "provider": provider.name, "model": "", "disclaimer": ""}
