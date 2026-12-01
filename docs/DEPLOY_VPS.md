@@ -2,6 +2,16 @@
 
 Testado como roteiro para Ubuntu 24.04 / Debian 12, 2 vCPU, 4 GB RAM (o otimizador CP-SAT e o universo de combinações usam ~300 MB por worker).
 
+## Instalação automática (recomendada)
+
+```bash
+curl -fsSL -H "Authorization: token SEU_TOKEN_GITHUB" \
+  https://raw.githubusercontent.com/jsagencia04-coder/loto-intelligence-lab/main/scripts/install_vps.sh -o install_vps.sh
+sudo bash install_vps.sh
+```
+
+O instalador faz os passos 1 a 6 abaixo e termina rodando `verify_production.sh`. O roteiro manual continua valendo como referência.
+
 ## 1. Preparar o servidor
 
 ```bash
