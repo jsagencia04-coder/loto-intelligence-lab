@@ -18,7 +18,7 @@ from openpyxl import Workbook
 from app.ingestion import providers as P
 from app.ingestion import service
 from app.lotteries import registry
-from app.models import Draw, DrawObservation, DrawRevision, ImportLog, ProviderState
+from app.models import Draw, DrawObservation, DrawRevision, ProviderState
 
 LOT = "lotofacil-teste"
 pytestmark = pytest.mark.usefixtures("migrated")

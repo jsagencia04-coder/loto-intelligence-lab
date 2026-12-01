@@ -1,0 +1,13 @@
+{
+  "tests": 180,
+  "passed": 180,
+  "failed": 0,
+  "skipped": 0,
+  "generated_at": "2026-12-01T19:59:57.852808+00:00",
+  "suite": "backend pytest",
+  "e2e": {
+    "passed": 9,
+    "total": 9,
+    "suite": "Playwright fluxo comercial"
+  }
+}

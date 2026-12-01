@@ -13,7 +13,9 @@ from sqlalchemy.orm import Session
 from app.data import rules_or_404
 from app.db import get_db
 from app.ingestion.service import PROVIDERS, STATUS_LABELS
-from app.models import Draw
+from app.models import Draw, User
+
+from app.billing.entitlements import require_feature  # noqa: E402
 
 router = APIRouter(prefix="/api/results", tags=["resultados"])
 
@@ -70,7 +72,7 @@ def latest(lottery: str, db: Session = Depends(get_db)):
 def search(lottery: str, contest: int | None = Query(None, ge=1), from_contest: int | None = Query(None, ge=1),
            to_contest: int | None = Query(None, ge=1), from_date: date | None = None, to_date: date | None = None,
            status: str | None = None, limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
-           db: Session = Depends(get_db)):
+           db: Session = Depends(get_db), _ent: User = Depends(require_feature("history_full"))):
     rules_or_404(lottery)
     q = _query(lottery, contest, from_contest, to_contest, from_date, to_date, status)
     total = db.scalar(select(func.count()).select_from(q.subquery()))
@@ -84,7 +86,10 @@ def search(lottery: str, contest: int | None = Query(None, ge=1), from_contest: 
 @router.get("/{lottery}/export.csv")
 def export_csv(lottery: str, from_contest: int | None = Query(None, ge=1), to_contest: int | None = Query(None, ge=1),
                from_date: date | None = None, to_date: date | None = None, status: str | None = None,
-               db: Session = Depends(get_db)):
+               db: Session = Depends(get_db), _ent: User = Depends(require_feature("history_full"))):
+    from app.billing import entitlements as ent
+    ent.check_limit(db, _ent, "exports_day", "exports", "day")
+    ent.record_usage(db, getattr(_ent, "id", None), "exports")
     rules = rules_or_404(lottery)
     rows = db.scalars(_query(lottery, None, from_contest, to_contest, from_date, to_date, status).order_by(Draw.contest)).all()
     buf = io.StringIO()

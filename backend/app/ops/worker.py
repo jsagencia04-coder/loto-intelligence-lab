@@ -139,6 +139,28 @@ def heartbeat(db, lottery: str, next_at: datetime, reason: str) -> None:
     state.merge(db, f"worker:{lottery}", next_run_at=next_at.isoformat())
 
 
+_last_commercial = 0.0
+
+
+def _commercial_tick() -> None:
+    """A cada ~5 min: envio de e-mails pendentes e manutenção das assinaturas (expirações, tolerância, reconciliação)."""
+    global _last_commercial
+    if time.monotonic() - _last_commercial < 300:
+        return
+    _last_commercial = time.monotonic()
+    try:
+        from app.billing import service as billing
+        from app.comms import email as mail
+
+        with SessionLocal() as db:
+            hk = billing.housekeeping(db)
+            fl = mail.flush(db)
+        if any(hk.values()) or fl.get("sent") or fl.get("failed"):
+            log.info("rotina comercial", extra={"housekeeping": hk, "emails": fl})
+    except Exception:  # noqa: BLE001 — nunca derruba o agendador de resultados
+        log.exception("rotina comercial falhou")
+
+
 def main(lottery: str = "lotofacil") -> None:
     from app.logging_setup import setup_logging
 
@@ -162,6 +184,7 @@ def main(lottery: str = "lotofacil") -> None:
             sch = state.schedule(db)
             nxt = schedule.next_run(last_run, now, sch)
             heartbeat(db, lottery, nxt, schedule.interval_minutes(now, sch)[1])
+        _commercial_tick()
         if now >= nxt:
             run_once(lottery, trigger="agendada" if last_run else "inicialização")
             last_run = utcnow()

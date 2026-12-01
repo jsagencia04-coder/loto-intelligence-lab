@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
-export type User = { id: number; email: string; name: string; role: string } | null;
+export type User = { id: number; email: string; name: string; role: string; email_verified?: boolean; mfa_enabled?: boolean } | null;
 type Ctx = {
   lottery: string;
   setLottery: (s: string) => void;

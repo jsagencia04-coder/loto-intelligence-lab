@@ -47,6 +47,18 @@ export const FAQ = [
     a: "Sim. O backtesting compara estratégias com orçamento equivalente e informa se a diferença é estatisticamente distinguível do acaso. Até hoje, a teoria indica que nenhuma estratégia de escolha de dezenas muda o valor esperado de uma aposta.",
   },
   {
+    q: "Quanto custa e como funciona a assinatura?",
+    a: "Há três planos (Essential, Pro e Elite AI), com cobrança mensal ou anual e renovação automática. Os valores atuais aparecem na seção Planos e são confirmados antes do pagamento.",
+  },
+  {
+    q: "Posso cancelar quando quiser?",
+    a: "Sim, online, em Minha assinatura. As cobranças futuras são interrompidas na hora e o acesso continua até o fim do período já pago. Nos primeiros 7 dias da contratação você pode exercer o direito de arrependimento com reembolso integral.",
+  },
+  {
+    q: "Meus dados de cartão ficam com vocês?",
+    a: "Não. O pagamento é processado pelo intermediador de pagamentos em ambiente próprio; a plataforma nunca recebe nem armazena dados de cartão.",
+  },
+  {
     q: "A plataforma garante ganhos?",
     a: "Não. Nenhuma ferramenta garante ganhos em loterias. O objetivo é entender o acaso com transparência matemática. Jogue com responsabilidade e apenas se for maior de 18 anos.",
   },

@@ -18,7 +18,7 @@ from app.engine.probability import multiple_bet_tier_counts
 from app.ingestion import independent, service
 from app.ingestion import providers as P
 from app.lotteries import registry
-from app.models import (Draw, DrawObservation, DrawRevision, GameCheck, ImportJob, ImportLog, Notification,
+from app.models import (Draw, DrawObservation, DrawRevision, GameCheck, ImportJob, Notification,
                         NotificationPref, ProviderState, SystemState, User, UserGame)
 from app.ops import pipeline, schedule, state, worker
 from app.results import conference, notify

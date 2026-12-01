@@ -11,8 +11,8 @@ export const EXPERIMENTS = {
     B: "Entenda o acaso antes de apostar nele.",
   },
   hero_cta: {
-    A: "EXPLORAR O LABORATÓRIO",
-    B: "VER AS PROBABILIDADES REAIS",
+    A: "Conhecer os planos",
+    B: "Começar agora",
   },
 } as const;
 

@@ -11,6 +11,8 @@ from app.models import AnalyticsEvent, Lead, StrategyOutcome, StrategyRecord, Us
 from app.schemas import EventIn, LeadIn, RecordIn
 from app.security import current_user, ip_hash, optional_user, require_admin
 
+from app.billing.entitlements import require_feature  # noqa: E402
+
 router = APIRouter(prefix="/api", tags=["auditoria e conversão"])
 S = get_settings()
 
@@ -34,7 +36,7 @@ def _with_outcomes(db, rows, me):
 
 @router.post("/audit/records", status_code=201)
 @limiter.limit("30/minute")
-def create(request: Request, body: RecordIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def create(request: Request, body: RecordIn, db: Session = Depends(get_db), user: User = Depends(current_user), _ent: User = Depends(require_feature("combinatorial"))):
     try:
         r = audit.create_record(db, lottery=body.lottery, algorithm=body.algorithm, parameters=body.parameters,
                                 games=body.games, owner_id=user.id, is_public=body.is_public, parent_id=body.parent_id,

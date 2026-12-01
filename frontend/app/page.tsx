@@ -1,44 +1,62 @@
+import Link from "next/link";
 import { HeroCopy, SiteHeader, StickyCTA } from "@/components/landing/Chrome";
-import { DashboardPreview } from "@/components/landing/DashboardPreview";
 import { Demo } from "@/components/landing/Demo";
 import { Footer } from "@/components/landing/Footer";
+import { HeroVisual } from "@/components/landing/HeroVisual";
 import { LeadForm } from "@/components/landing/LeadForm";
+import { LiveMetrics } from "@/components/landing/LiveMetrics";
+import { Pricing } from "@/components/landing/Pricing";
+import { Screens } from "@/components/landing/Screens";
+import { ViewTracker } from "@/components/landing/ViewTracker";
 import { FAQ, SITE } from "@/lib/site";
 
-const SOLUTIONS = [
-  ["Inteligência estatística", "Frequências, intervalos, repetições, pares e trincas, sempre com teste de hipótese e correção para múltiplas comparações.", "M3 3v18h18M7 15l4-4 3 3 5-6"],
-  ["Probabilidade exata", "Distribuição hipergeométrica com aritmética racional. Carteiras avaliadas contra todos os 3.268.760 resultados possíveis.", "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"],
-  ["Geração combinatória", "Modo aleatório uniforme, filtros configuráveis e otimização com Google OR-Tools para diversidade entre jogos.", "M5 5h4v4H5zM15 5h4v4h-4zM5 15h4v4H5zM15 15h4v4h-4z"],
-  ["Simulação Monte Carlo", "Milhares de sorteios simulados, com intervalos de confiança e validação contra o cálculo exato.", "M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 3"],
-  ["Backtesting", "Validação walk-forward sem vazamento de informação, contra carteiras aleatórias de mesmo custo.", "M4 19h16M6 15l3-3 3 2 6-6"],
-  ["Inteligência artificial", "O LOTO AI ANALYST consulta o motor matemático para responder. Ele não estima números nem faz previsões.", "M12 2a7 7 0 017 7c0 3-2 5-3 6v3H8v-3C7 14 5 12 5 9a7 7 0 017-7zM9 21h6"],
-  ["Auditoria de estratégias", "Registro pré-sorteio imutável, encadeado por SHA-256, com resultado posterior verificável publicamente.", "M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"],
+const MODULES = [
+  { tag: "LOTO DATA", color: "text-emerald-300", ring: "from-emerald-500/30", title: "Dados oficiais e rastreáveis",
+    items: ["Histórico completo com fonte e horário", "Conferência automática dos seus jogos", "Notificações a cada novo resultado", "Exportação CSV"] },
+  { tag: "LOTO MATH", color: "text-sky-300", ring: "from-sky-400/30", title: "Probabilidade exata",
+    items: ["Hipergeométrica com aritmética racional", "Carteiras avaliadas contra 3.268.760 resultados", "Gerador combinatório com filtros", "Simulação Monte Carlo com IC"] },
+  { tag: "LOTO SCIENCE", color: "text-violet-300", ring: "from-violet-500/30", title: "Hipóteses contra o acaso",
+    items: ["DNA estatístico de cada concurso", "Monitor de aleatoriedade com FDR", "Arena de modelos fora da amostra", "Hipóteses pré-registradas e imutáveis"] },
+  { tag: "LOTO AI", color: "text-amber-200", ring: "from-amber-400/30", title: "IA que consulta o motor",
+    items: ["Respostas baseadas em funções reais", "Não inventa números nem prevê sorteios", "Explica método e limitações", "Custos e limites transparentes"] },
 ];
 
 const STEPS = [
-  ["01", "Consulte os resultados oficiais", "Concursos importados da CAIXA, com fonte, horário e histórico de alterações."],
-  ["02", "Explore os dados históricos", "Frequências e distribuições por período: 10, 50, 100, 500 concursos ou histórico completo."],
-  ["03", "Formule suas hipóteses", "Defina a variável, a amostra e o que seria um resultado diferente do acaso."],
-  ["04", "Execute testes matemáticos", "Testes adequados, correções para múltiplos testes e comparação com modelos aleatórios."],
-  ["05", "Compare estratégias", "Backtesting com orçamento equivalente e registro reprodutível por seed."],
-  ["06", "Consulte os resultados e limitações", "Cada análise mostra método, fórmula, amostra, período, resultado e limitações."],
+  ["01", "Importamos e validamos", "Concursos com fonte classificada, cadeia de revisões e verificação de integridade."],
+  ["02", "Você explora", "Frequências, intervalos, distribuições e DNA de cada concurso por período."],
+  ["03", "Formula uma hipótese", "Antes de ver o resultado: variável, janela, critério e o que contaria como evidência."],
+  ["04", "O motor testa", "Testes exatos ou por permutação, correção para múltiplas comparações e comparação com o modelo uniforme."],
+  ["05", "Compara estratégias", "Backtesting walk-forward contra carteiras aleatórias de mesmo custo."],
+  ["06", "Registra e audita", "Tudo fica registrado em cadeia SHA-256 — inclusive quando a hipótese falha."],
+];
+
+const SCIENCE = [
+  ["Índice de evidência 0–100", "Nove critérios explícitos: tamanho da amostra, correção de múltiplos testes, replicação fora da amostra, estabilidade, tamanho de efeito."],
+  ["Calibração publicada", "Protocolo de 1.000 réplicas sintéticas: a taxa de falsos positivos de cada teste é medida, não presumida."],
+  ["Sinais tratados com cautela", "Um desvio estatístico vira \"sinal que exige investigação adicional\" — nunca previsão, nunca acusação."],
+  ["Fracassos também ficam", "Hipóteses rejeitadas permanecem no registro público. Não existe edição retroativa."],
 ];
 
 const DIFFS = [
-  ["Fórmulas documentadas", "Cada número mostra a fórmula que o gerou."],
-  ["Resultados reproduzíveis", "Seeds e parâmetros registrados permitem repetir qualquer experimento."],
-  ["Estratégias pré-registradas", "Carteiras registradas antes do sorteio, sem edição retroativa."],
-  ["Comparação com modelos aleatórios", "Toda estratégia é confrontada com o acaso de mesmo custo."],
-  ["Histórico auditável", "Cadeia de hashes SHA-256 verificável por qualquer pessoa."],
-  ["IA conectada ao motor matemático", "Respostas fundamentadas em funções reais do servidor."],
+  ["Sem previsões", "Nenhuma tela promete acerto. A probabilidade de cada combinação é a mesma — e mostramos a conta."],
+  ["Sem números estáticos", "As métricas desta página vêm do banco de dados no momento da sua visita."],
+  ["Sem depoimentos inventados", "Preferimos mostrar telas reais, fórmulas e testes automatizados."],
+  ["Sem dados de cartão", "O pagamento acontece no intermediador; a plataforma nunca vê o número do cartão."],
+  ["Cancelamento em 2 cliques", "Online, sem ligação, com acesso até o fim do período pago."],
+  ["Seus dados são seus", "Exportação completa e exclusão de conta pela própria área do assinante (LGPD)."],
 ];
 
-function Section({ id, eyebrow, title, children, className = "" }: { id?: string; eyebrow?: string; title: string; children: React.ReactNode; className?: string }) {
+function Section({ id, n, eyebrow, title, lead, children, className = "" }: {
+  id?: string; n: string; eyebrow: string; title: string; lead?: string; children?: React.ReactNode; className?: string;
+}) {
   return (
-    <section id={id} className={`scroll-mt-20 py-20 md:py-28 ${className}`} aria-labelledby={id ? `${id}-t` : undefined}>
+    <section id={id} className={`scroll-mt-20 py-20 md:py-28 ${className}`} aria-labelledby={`s${n}`}>
       <div className="mx-auto max-w-7xl px-4 md:px-6">
-        {eyebrow && <p className="mb-3 text-xs font-semibold tracking-[0.25em] text-emerald-400">{eyebrow}</p>}
-        <h2 id={id ? `${id}-t` : undefined} className="max-w-3xl text-3xl font-semibold tracking-tight text-white md:text-4xl">{title}</h2>
+        <p className="mb-3 flex items-center gap-3 text-xs font-bold tracking-[0.25em] text-emerald-400">
+          <span className="font-mono text-slate-500">{n}</span>{eyebrow}
+        </p>
+        <h2 id={`s${n}`} className="max-w-3xl font-display text-3xl font-extrabold text-white md:text-5xl">{title}</h2>
+        {lead && <p className="mt-5 max-w-3xl text-lg text-slate-300">{lead}</p>}
         {children}
       </div>
     </section>
@@ -50,11 +68,9 @@ const jsonLd = {
   "@graph": [
     { "@type": "Organization", name: SITE.name, url: SITE.url, slogan: SITE.tagline },
     { "@type": "WebSite", name: SITE.name, url: SITE.url, inLanguage: "pt-BR" },
-    { "@type": "SoftwareApplication", name: SITE.name, applicationCategory: "EducationalApplication", operatingSystem: "Web", description: SITE.description },
-    {
-      "@type": "FAQPage",
-      mainEntity: FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
-    },
+    { "@type": "SoftwareApplication", name: SITE.name, applicationCategory: "EducationalApplication", operatingSystem: "Web", description: SITE.description,
+      offers: { "@type": "AggregateOffer", priceCurrency: "BRL", url: `${SITE.url}/planos` } },
+    { "@type": "FAQPage", mainEntity: FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
   ],
 };
 
@@ -62,69 +78,106 @@ export default function Home() {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
+      <ViewTracker name="landing_view" />
       <SiteHeader />
       <main id="conteudo">
-        {/* 1 — HERO */}
-        <section className="grid-bg relative overflow-hidden">
-          <div className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-emerald-500/10 blur-3xl" />
-          <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-20 pt-16 md:px-6 lg:grid-cols-[1.05fr_1fr] lg:pb-28 lg:pt-24">
+        {/* 01 — HERO */}
+        <section className="grid-bg relative overflow-hidden" aria-label="Apresentação">
+          <div className="pointer-events-none absolute -top-48 left-1/3 h-[560px] w-[1000px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(121,92,255,.16),transparent_60%)] blur-2xl" />
+          <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 pb-16 pt-14 md:px-6 lg:grid-cols-[1.1fr_1fr] lg:pb-24 lg:pt-20">
             <div>
-              <span className="fade-up inline-flex items-center gap-2 rounded-full border border-gold/40 bg-gold/10 px-3 py-1 text-[11px] font-semibold tracking-[0.2em] text-gold-soft">
-                <span className="h-1.5 w-1.5 rounded-full bg-gold" /> INTELIGÊNCIA ESTATÍSTICA APLICADA ÀS LOTERIAS
+              <span className="fade-up inline-flex items-center gap-2 rounded-full border border-gold/40 bg-gold/10 px-3 py-1 text-[11px] font-bold tracking-[0.2em] text-gold-soft">
+                <span className="h-1.5 w-1.5 rounded-full bg-gold" /> CIÊNCIA DE DADOS APLICADA ÀS LOTERIAS
               </span>
               <HeroCopy />
-              <p className="mt-6 text-sm text-slate-400">Estatística real. Cálculos verificáveis. Transparência matemática.</p>
+              <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-400">
+                <li>✓ Cálculos verificáveis</li><li>✓ Cancelamento online</li><li>✓ Sem promessas de ganho</li>
+              </ul>
             </div>
-            <DashboardPreview />
+            <div className="flex justify-center"><HeroVisual /></div>
           </div>
         </section>
 
-        {/* 2 — PROBLEMA */}
-        <Section title="Gerar números é fácil. Entender os dados é outra história.">
-          <p className="mt-5 max-w-3xl text-lg text-slate-300">
-            Existem muitos geradores de combinações. Mas poucos oferecem ferramentas para investigar hipóteses, testar estratégias, comparar resultados e compreender matematicamente as probabilidades.
-          </p>
+        {/* 02 — MÉTRICAS REAIS */}
+        <section className="border-y border-white/5 bg-ink-900/60 py-10" aria-label="Métricas da base de dados">
+          <div className="mx-auto max-w-7xl px-4 md:px-6">
+            <p className="mb-4 text-xs font-bold tracking-[0.25em] text-slate-500"><span className="font-mono">02</span> &nbsp;A BASE AGORA, AO VIVO</p>
+            <LiveMetrics />
+          </div>
+        </section>
+
+        {/* 03 — PROBLEMA */}
+        <Section n="03" eyebrow="O PROBLEMA" title="Gerar números é fácil. Saber o que eles significam, não."
+          lead="A maioria das ferramentas vende palpites com aparência de ciência: estatísticas sem teste, padrões sem correção para o acaso, estratégias que nunca foram confrontadas com uma escolha aleatória.">
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {["Palpites sem fundamentação.", "Estatísticas sem validação.", "Estratégias sem testes.", "Resultados sem rastreabilidade."].map((t) => (
-              <div key={t} className="card p-5">
+            {[["Palpites sem fundamento", "“Dezenas quentes” não têm memória."], ["Estatística sem validação", "Com centenas de testes, algo sempre parece significativo."],
+              ["Estratégia sem controle", "Sem comparar com o acaso, qualquer método parece bom."], ["Resultado sem rastro", "Ninguém registra as previsões que falharam."]].map(([t, d]) => (
+              <div key={t} className="card p-6">
                 <span className="mb-4 grid h-9 w-9 place-items-center rounded-lg bg-rose-500/10 text-rose-300" aria-hidden="true">✕</span>
-                <p className="font-medium text-white">{t}</p>
+                <p className="font-semibold text-white">{t}</p>
+                <p className="mt-1 text-sm text-slate-400">{d}</p>
               </div>
             ))}
           </div>
         </Section>
 
-        {/* 3 — SOLUÇÃO */}
-        <Section id="solucao" eyebrow="SOLUÇÃO" title="Conheça um novo laboratório de inteligência estatística." className="bg-navy-950/40">
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {SOLUTIONS.map(([t, d, icon], i) => (
-              <article key={t} className={`card p-6 ${i === 6 ? "lg:col-span-2" : ""}`}>
-                <svg viewBox="0 0 24 24" className="mb-4 h-7 w-7 text-emerald-400" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d={icon} /></svg>
-                <h3 className="font-semibold text-white"><span className="mr-2 text-gold">{i + 1}.</span>{t}</h3>
-                <p className="mt-2 text-sm text-slate-400">{d}</p>
+        {/* 04 — PLATAFORMA */}
+        <Section id="plataforma" n="04" eyebrow="A PLATAFORMA" title="Quatro módulos. Um método." className="bg-ink-900/40">
+          <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            {MODULES.map((m) => (
+              <article key={m.tag} className={`card relative overflow-hidden bg-gradient-to-b ${m.ring} to-transparent p-6`}>
+                <p className={`font-mono text-xs font-bold tracking-[0.2em] ${m.color}`}>{m.tag}</p>
+                <h3 className="mt-3 font-display text-xl font-bold text-white">{m.title}</h3>
+                <ul className="mt-4 space-y-2 text-sm text-slate-300">{m.items.map((i) => <li key={i} className="flex gap-2"><span className="text-emerald-400">•</span>{i}</li>)}</ul>
               </article>
             ))}
           </div>
         </Section>
 
-        {/* 4 — COMO FUNCIONA */}
-        <Section id="como-funciona" eyebrow="COMO FUNCIONA" title="Da informação à análise. Da hipótese à evidência.">
+        {/* 05 — COMO FUNCIONA */}
+        <Section id="como-funciona" n="05" eyebrow="COMO FUNCIONA" title="Da informação à evidência, em seis passos.">
           <ol className="mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {STEPS.map(([n, t, d]) => (
-              <li key={n} className="card relative p-6">
-                <span className="font-mono text-3xl font-semibold text-emerald-400/80">{n}</span>
-                <h3 className="mt-3 font-semibold text-white">{t}</h3>
+              <li key={n} className="card p-6">
+                <span className="font-mono text-3xl font-bold text-emerald-400/80">{n}</span>
+                <h3 className="mt-3 font-display text-lg font-bold text-white">{t}</h3>
                 <p className="mt-2 text-sm text-slate-400">{d}</p>
               </li>
             ))}
           </ol>
         </Section>
 
-        {/* 5 — DIFERENCIAIS */}
-        <Section eyebrow="DIFERENCIAIS" title="Não queremos que você acredite. Queremos que consiga verificar." className="bg-navy-950/40">
+        {/* 06 — SCIENCE LAB */}
+        <Section id="science" n="06" eyebrow="LOTO SCIENCE ENGINE" title="Um laboratório que sabe dizer “não há evidência”." className="bg-gradient-to-b from-violet-500/[.06] to-transparent"
+          lead="O Science Lab trata cada padrão como hipótese. Ele mede, corrige para múltiplos testes, confirma fora da amostra e publica o resultado — favorável ou não.">
+          <div className="mt-12 grid gap-5 md:grid-cols-2">
+            {SCIENCE.map(([t, d]) => (
+              <div key={t} className="glass rounded-2xl p-6">
+                <h3 className="font-display text-lg font-bold text-white">{t}</h3>
+                <p className="mt-2 text-sm text-slate-300">{d}</p>
+              </div>
+            ))}
+          </div>
+          <Link href="/lab/ciencia/metodologia" className="btn-ghost mt-8">Ler a metodologia completa</Link>
+        </Section>
+
+        {/* 07 — DEMONSTRAÇÃO */}
+        <Section id="demonstracao" n="07" eyebrow="DEMONSTRAÇÃO" title="Experimente agora, sem cadastro."
+          lead="Os gráficos abaixo usam sorteios simulados no seu navegador (identificados como tal). No laboratório, tudo roda sobre os resultados oficiais.">
+          <div className="mt-8"><Demo /></div>
+          <p className="mt-4 text-sm text-slate-400">Também sem cadastro: <Link href="/lab/resultados" className="text-emerald-300 underline">último resultado</Link>, <Link href="/lab/probabilidade" className="text-emerald-300 underline">probabilidade de uma aposta</Link> e <Link href="/transparencia" className="text-emerald-300 underline">transparência</Link>.</p>
+        </Section>
+
+        {/* 08 — TELAS REAIS */}
+        <Section n="08" eyebrow="POR DENTRO" title="Telas reais, não maquetes." className="bg-ink-900/40">
+          <Screens />
+        </Section>
+
+        {/* 09 — COMPROMISSOS */}
+        <Section id="transparencia" n="09" eyebrow="COMPROMISSOS" title="Não queremos que você acredite. Queremos que verifique.">
           <div className="mt-10 grid gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 sm:grid-cols-2 lg:grid-cols-3">
             {DIFFS.map(([t, d]) => (
-              <div key={t} className="bg-navy-900 p-6">
+              <div key={t} className="bg-ink-950 p-6">
                 <p className="flex items-center gap-2 font-semibold text-white"><span className="text-emerald-400" aria-hidden="true">✓</span>{t}</p>
                 <p className="mt-2 text-sm text-slate-400">{d}</p>
               </div>
@@ -132,52 +185,49 @@ export default function Home() {
           </div>
         </Section>
 
-        {/* 6 — DEMONSTRAÇÃO */}
-        <Section id="demonstracao" eyebrow="DEMONSTRAÇÃO" title="Experimente o método com dados de exemplo.">
-          <p className="mt-4 max-w-3xl text-slate-400">
-            Esta demonstração usa sorteios uniformes gerados no seu navegador para mostrar como o laboratório funciona. No laboratório, todas as análises usam resultados oficiais importados da CAIXA.
-          </p>
-          <div className="mt-8"><Demo /></div>
+        {/* 10/11 — PLANOS + COMPARATIVO */}
+        <Section id="planos" n="10" eyebrow="PLANOS" title="Escolha o nível de profundidade." className="bg-gradient-to-b from-ink-900/60 to-transparent"
+          lead="Todos os planos usam a mesma base oficial e o mesmo rigor. A diferença está nas ferramentas e nos limites de processamento.">
+          <Pricing />
+          <p className="mt-3 text-center text-xs font-mono text-slate-500">11 · COMPARATIVO COMPLETO ACIMA</p>
         </Section>
 
-        {/* 7 — TRANSPARÊNCIA */}
-        <section id="transparencia" className="scroll-mt-20 border-y border-gold/20 bg-gradient-to-b from-navy-950 to-navy-900 py-20 md:py-28">
-          <div className="mx-auto max-w-4xl px-4 text-center md:px-6">
-            <p className="mb-3 text-xs font-semibold tracking-[0.25em] text-gold">TRANSPARÊNCIA</p>
-            <h2 className="text-3xl font-semibold tracking-tight text-white md:text-4xl">A tecnologia não elimina o acaso. Ela ajuda você a compreendê-lo.</h2>
-            <p className="mx-auto mt-6 max-w-2xl text-lg text-slate-300">
-              Os sorteios são eventos aleatórios. Nenhum algoritmo pode garantir resultados futuros. Nosso compromisso é oferecer análises matemáticas transparentes, ferramentas de experimentação e informações verificáveis.
-            </p>
-          </div>
-        </section>
-
-        {/* 8 — FAQ */}
-        <Section id="faq" eyebrow="PERGUNTAS FREQUENTES" title="Respostas diretas.">
+        {/* 12 — FAQ */}
+        <Section id="faq" n="12" eyebrow="PERGUNTAS FREQUENTES" title="Respostas diretas.">
           <div className="mt-10 divide-y divide-white/10 rounded-2xl border border-white/10">
             {FAQ.map((f) => (
               <details key={f.q} className="group p-5 open:bg-white/[.02]">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium text-white">
-                  {f.q}
-                  <span className="text-emerald-400 transition group-open:rotate-45" aria-hidden="true">+</span>
+                  {f.q}<span className="text-emerald-400 transition group-open:rotate-45" aria-hidden="true">+</span>
                 </summary>
                 <p className="mt-3 text-slate-400">{f.a}</p>
               </details>
             ))}
           </div>
+          <Link href="/ajuda" className="mt-6 inline-block text-sm text-emerald-300 underline">Central de ajuda completa</Link>
         </Section>
 
-        {/* 9 — CONVERSÃO */}
-        <section id="cadastro" className="scroll-mt-20 pb-24 pt-8 md:pb-32">
-          <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 md:px-6 lg:grid-cols-2">
-            <div>
-              <h2 className="text-3xl font-semibold tracking-tight text-white md:text-5xl">Sua próxima análise começa com dados.</h2>
-              <p className="mt-5 max-w-lg text-lg text-slate-300">Conheça uma nova maneira de estudar as loterias: com estatística, tecnologia e transparência.</p>
+        {/* 13 — CTA FINAL */}
+        <section id="cadastro" className="scroll-mt-20 pb-24 pt-8 md:pb-32" aria-labelledby="s13">
+          <div className="mx-auto max-w-7xl px-4 md:px-6">
+            <div className="glass grid items-center gap-10 rounded-3xl p-8 md:p-12 lg:grid-cols-2">
+              <div>
+                <p className="mb-3 text-xs font-bold tracking-[0.25em] text-emerald-400"><span className="font-mono text-slate-500">13</span> &nbsp;COMECE</p>
+                <h2 id="s13" className="font-display text-3xl font-extrabold text-white md:text-5xl">Menos palpites. Mais método.</h2>
+                <p className="mt-5 max-w-lg text-lg text-slate-300">Crie sua conta, escolha um plano e tenha o laboratório completo. Cancele quando quiser.</p>
+                <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                  <Link href="/assinar" className="btn-primary">Criar minha conta</Link>
+                  <Link href="/planos" className="btn-ghost">Comparar planos</Link>
+                </div>
+              </div>
+              <div>
+                <p className="mb-3 text-sm text-slate-400">Prefere acompanhar primeiro? Receba novidades da plataforma:</p>
+                <LeadForm />
+              </div>
             </div>
-            <LeadForm />
           </div>
         </section>
       </main>
-      {/* 10 — RODAPÉ */}
       <Footer />
       <StickyCTA />
     </>

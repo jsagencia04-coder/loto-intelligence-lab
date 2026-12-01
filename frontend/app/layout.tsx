@@ -2,6 +2,9 @@ import type { Metadata, Viewport } from "next";
 import { ConsentBanner } from "@/components/ConsentBanner";
 import { Analytics } from "@/components/Analytics";
 import { SITE } from "@/lib/site";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/manrope";
+import "@fontsource/jetbrains-mono/400.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -23,7 +26,7 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-export const viewport: Viewport = { themeColor: "#0a1628", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#070b14", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

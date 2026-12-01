@@ -13,6 +13,9 @@ from app.models import User
 from app.schemas import BacktestIn, GenerateIn, HypothesisIn, PortfolioIn, SimulateIn, clean
 from app.security import current_user
 
+from app.billing import entitlements as ent  # noqa: E402
+from app.billing.entitlements import require_feature  # noqa: E402
+
 router = APIRouter(prefix="/api", tags=["análise"])
 
 ANALYSES = {
@@ -94,14 +97,14 @@ def overview(lottery: str, last: int | None = None, db: Session = Depends(get_db
 
 
 @router.get("/stats/{lottery}/feature/{feature}")
-def feature(lottery: str, feature: str, last: int | None = None, db: Session = Depends(get_db)):
+def feature(lottery: str, feature: str, last: int | None = None, db: Session = Depends(get_db), _ent: User = Depends(require_feature("dashboard"))):
     if feature not in FEATURES:
         raise HTTPException(404, f"Características disponíveis: {list(FEATURES)}")
     return _run(db, lottery, f"feature:{feature}", last, lambda r, d, contests, dates: stats.feature_distribution(r, d, feature, contests, dates))
 
 
 @router.get("/stats/{lottery}/{analysis}")
-def analysis(lottery: str, analysis: str, last: int | None = None, db: Session = Depends(get_db)):
+def analysis(lottery: str, analysis: str, last: int | None = None, db: Session = Depends(get_db), _ent: User = Depends(require_feature("dashboard"))):
     if analysis not in ANALYSES:
         raise HTTPException(404, f"Análises disponíveis: {list(ANALYSES)}")
     return _run(db, lottery, analysis, last, ANALYSES[analysis])
@@ -161,7 +164,7 @@ def budget(lottery: str, value: Decimal = Query(..., gt=0, le=10_000_000)):
 
 @router.post("/probability/portfolio")
 @limiter.limit("30/minute")
-def portfolio(request: Request, body: PortfolioIn):
+def portfolio(request: Request, body: PortfolioIn, _ent: User = Depends(require_feature("probability_calculator"))):
     try:
         return clean(probability.portfolio_exact(rules_or_404(body.lottery), body.games))
     except ValueError as e:
@@ -176,7 +179,7 @@ def _filters(f):
 
 @router.post("/generator")
 @limiter.limit("30/minute")
-def generate(request: Request, body: GenerateIn):
+def generate(request: Request, body: GenerateIn, _ent: User = Depends(require_feature("combinatorial"))):
     rules = rules_or_404(body.lottery)
     try:
         return clean(generator.generate(rules, body.mode, body.games, _filters(body.filters), body.budget,
@@ -187,8 +190,13 @@ def generate(request: Request, body: GenerateIn):
 
 @router.post("/simulator")
 @limiter.limit("10/minute")
-def simulate(request: Request, body: SimulateIn):
+def simulate(request: Request, body: SimulateIn, db: Session = Depends(get_db), _ent: User = Depends(require_feature("monte_carlo"))):
     rules = rules_or_404(body.lottery)
+    cap = ent.limit_value(db, _ent, "simulator_max_sims", body.simulations)
+    if body.simulations > cap:
+        raise HTTPException(402, {"code": "plan_limit", "message": f"Seu plano permite até {cap:,} simulações por execução.".replace(",", ".")})
+    ent.check_limit(db, _ent, "simulations_day", "simulations", "day")
+    ent.record_usage(db, getattr(_ent, "id", None), "simulations")
     try:
         if body.games:
             return clean(montecarlo.simulate(rules, body.games, body.simulations, seed=body.seed))
@@ -209,7 +217,7 @@ def hypothesis_types():
 
 @router.post("/hypotheses")
 @limiter.limit("20/minute")
-def run_hypothesis(request: Request, body: HypothesisIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+def run_hypothesis(request: Request, body: HypothesisIn, db: Session = Depends(get_db), _: User = Depends(current_user), _ent: User = Depends(require_feature("backtest"))):
     rules = rules_or_404(body.lottery)
     draws, contests, _d = load_draws(db, body.lottery, min_draws=60)
     spec = hypothesis.HypothesisSpec(**body.model_dump(exclude={"lottery"}))
@@ -221,9 +229,11 @@ def run_hypothesis(request: Request, body: HypothesisIn, db: Session = Depends(g
 
 @router.post("/backtest")
 @limiter.limit("10/minute")
-def run_backtest(request: Request, body: BacktestIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+def run_backtest(request: Request, body: BacktestIn, db: Session = Depends(get_db), _: User = Depends(current_user), _ent: User = Depends(require_feature("backtest"))):
     rules = rules_or_404(body.lottery)
+    ent.check_limit(db, _ent, "backtests_day", "backtests", "day")
     draws, contests, _d = load_draws(db, body.lottery, min_draws=body.train_size + 1)
+    ent.record_usage(db, getattr(_ent, "id", None), "backtests")
     try:
         return clean(backtest.walk_forward(rules, draws, contests, body.strategy, body.params, body.games,
                                            body.train_size, body.seed, body.baseline_reps, body.max_steps,

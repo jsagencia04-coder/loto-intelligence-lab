@@ -33,10 +33,23 @@ def verify_password(pw: str, hashed: str) -> bool:
         return False
 
 
-def create_token(user: User) -> str:
+def create_token(user: User, mfa: bool = False) -> str:
     s = get_settings()
     exp = datetime.now(timezone.utc) + timedelta(minutes=s.access_token_minutes)
-    return jwt.encode({"sub": str(user.id), "role": user.role, "exp": exp}, s.secret_key, algorithm=ALG)
+    return jwt.encode({"sub": str(user.id), "role": user.role, "exp": exp, "mfa": bool(mfa)}, s.secret_key, algorithm=ALG)
+
+
+def _claims(request: Request) -> dict:
+    token = request.cookies.get(COOKIE)
+    auth = request.headers.get("authorization", "")
+    if not token and auth.lower().startswith("bearer "):
+        token = auth[7:]
+    if not token:
+        return {}
+    try:
+        return jwt.decode(token, get_settings().secret_key, algorithms=[ALG], options={"require": ["exp", "sub"]})
+    except PyJWTError:
+        return {}
 
 
 def ip_hash(request: Request) -> str:
@@ -70,7 +83,13 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     return u
 
 
-def require_admin(user: User = Depends(current_user)) -> User:
+def require_admin(request: Request, user: User = Depends(current_user)) -> User:
     if user.role != "admin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Acesso restrito a administradores")
+    if get_settings().admin_mfa_required:
+        if not user.mfa_enabled:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "mfa_setup_required",
+                                                           "message": "Ative a autenticação em dois fatores (MFA) em Segurança para usar a administração."})
+        if not _claims(request).get("mfa"):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "mfa_required", "message": "Entre novamente informando o código MFA."})
     return user

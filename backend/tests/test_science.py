@@ -18,7 +18,7 @@ from app.engine.stats import benjamini_hochberg, bonferroni
 from app.lotteries import registry as lreg
 from app.models import Draw, ScienceCache, ScienceExperiment, ScienceHypothesis, ScienceTask
 from app.science import arena, dna, evidence, hypotheses, patterns, randomness, registry, reports, service, theory
-from app.science.common import Dataset, data_version, indicator, load, synthetic
+from app.science.common import Dataset, indicator, synthetic
 
 LOT = "lotofacil-sci"
 pytestmark = pytest.mark.usefixtures("migrated")

@@ -64,6 +64,9 @@ export function Loading({ label = "Calculando…" }: { label?: string }) {
 export function ErrorBox({ error }: { error: { status: number; message: string; code?: string } }) {
   if (error.code === "insufficient_data") return <NoData message={error.message} />;
   if (error.status === 401) return <NeedLogin />;
+  if (error.status === 402) return <NeedPlan message={error.message} />;
+  if (error.code === "mfa_setup_required" || error.code === "mfa_required") return <NeedMfa message={error.message} setup={error.code === "mfa_setup_required"} />;
+  if (error.code === "usage_limit") return <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-100">{error.message} <Link href="/lab/assinatura" className="underline">Ver uso e planos</Link></div>;
   return <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">{error.message}</div>;
 }
 
@@ -80,12 +83,35 @@ export function NoData({ message }: { message?: string }) {
   );
 }
 
+export function NeedPlan({ message }: { message?: string }) {
+  return (
+    <div className="rounded-2xl border border-gold/30 bg-gold/5 p-6">
+      <p className="font-semibold text-gold-soft">Recurso de um plano superior</p>
+      <p className="mt-1 text-sm text-slate-300">{message || "Este módulo não está incluído no seu plano atual."}</p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link href="/planos" className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-bold text-ink-950">Ver planos</Link>
+        <Link href="/lab/assinatura" className="rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-200">Minha assinatura</Link>
+      </div>
+    </div>
+  );
+}
+
+export function NeedMfa({ message, setup }: { message?: string; setup?: boolean }) {
+  return (
+    <div className="rounded-2xl border border-sky-400/30 bg-sky-400/5 p-6">
+      <p className="font-semibold text-sky-200">Autenticação em dois fatores necessária</p>
+      <p className="mt-1 text-sm text-slate-300">{message}</p>
+      <Link href={setup ? "/lab/seguranca" : "/lab/entrar"} className="mt-4 inline-block rounded-lg bg-emerald-500 px-4 py-2 text-sm font-bold text-ink-950">{setup ? "Ativar MFA" : "Entrar novamente"}</Link>
+    </div>
+  );
+}
+
 export function NeedLogin() {
   return (
     <div className="rounded-2xl border border-white/10 bg-white/[.02] p-6">
       <p className="font-semibold text-white">Entre para usar este módulo</p>
       <p className="mt-1 text-sm text-slate-400">Laboratório de hipóteses, backtesting, registros de auditoria e o LOTO AI ANALYST exigem uma conta.</p>
-      <Link href="/lab/entrar" className="mt-4 inline-block rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-navy-950">Entrar ou criar conta</Link>
+      <div className="mt-4 flex flex-wrap gap-2"><Link href="/lab/entrar" className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-bold text-ink-950">Entrar</Link><Link href="/assinar" className="rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-200">Criar conta</Link></div>
     </div>
   );
 }
@@ -123,5 +149,5 @@ export function Badge({ children, tone = "emerald" }: { children: React.ReactNod
 }
 
 export const input = "w-full rounded-lg border border-white/10 bg-navy-950/70 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none";
-export const btn = "rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-navy-950 hover:bg-emerald-400 disabled:opacity-50";
+export const btn = "rounded-lg bg-emerald-500 px-4 py-2 text-sm font-bold text-ink-950 hover:bg-emerald-400 disabled:opacity-50";
 export const btnGhost = "rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-200 hover:bg-white/5 disabled:opacity-50";

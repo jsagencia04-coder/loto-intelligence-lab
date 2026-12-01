@@ -9,7 +9,7 @@ import { LOTTERIES } from "@/lib/site";
 import { Bell } from "./Bell";
 import { LabProvider, useLab } from "./context";
 
-const NAV: { href: string; label: string; icon: string; admin?: boolean }[] = [
+const NAV: { href: string; label: string; icon: string; admin?: boolean; user?: boolean }[] = [
   { href: "/lab", label: "Visão geral", icon: "M3 12l9-8 9 8M5 10v10h14V10" },
   { href: "/lab/resultados", label: "Resultados", icon: "M4 6h16M4 12h16M4 18h10" },
   { href: "/lab/meus-jogos", label: "Meus jogos", icon: "M9 11l3 3 8-8M20 12v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1h11" },
@@ -23,7 +23,10 @@ const NAV: { href: string; label: string; icon: string; admin?: boolean }[] = [
   { href: "/lab/auditoria", label: "Auditoria", icon: "M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z" },
   { href: "/lab/analista", label: "LOTO AI ANALYST", icon: "M12 2a7 7 0 017 7c0 3-2 5-3 6v3H8v-3C7 14 5 12 5 9a7 7 0 017-7z" },
   { href: "/lab/integridade", label: "Integridade da base", icon: "M4 7c0-2 4-3 8-3s8 1 8 3-4 3-8 3-8-1-8-3zM4 7v10c0 2 4 3 8 3s8-1 8-3V7" },
+  { href: "/lab/assinatura", label: "Minha assinatura", icon: "M3 7h18v10H3zM3 11h18M7 15h3", user: true },
+  { href: "/lab/seguranca", label: "Segurança", icon: "M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6zM9 12l2 2 4-4", user: true },
   { href: "/lab/operacoes", label: "Central operacional", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12h2M3 12h2M12 3v2M12 19v2", admin: true },
+  { href: "/lab/admin", label: "Administração", icon: "M4 21V10M10 21V3M16 21v-6M22 21H2", admin: true },
 ];
 
 const PERIODS: { v: number | null; l: string }[] = [
@@ -39,7 +42,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useLab();
   return (
     <nav aria-label="Laboratório" className="space-y-1">
-      {NAV.filter((n) => !n.admin || user?.role === "admin").map((n) => {
+      {NAV.filter((n) => (!n.admin || user?.role === "admin") && (!n.user || !!user)).map((n) => {
         const active = n.href === "/lab" ? path === "/lab" : path.startsWith(n.href);
         return (
           <Link key={n.href} href={n.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
@@ -57,7 +60,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   const { lottery, setLottery, last, setLast, user, refreshUser } = useLab();
   const router = useRouter();
   return (
-    <div className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b border-white/5 bg-navy-900/85 px-4 py-3 backdrop-blur md:px-6">
+    <div className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b border-white/5 bg-ink-950/85 px-4 py-3 backdrop-blur md:px-6">
       <button onClick={onMenu} className="rounded-lg p-2 text-slate-300 lg:hidden" aria-label="Abrir navegação">
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
       </button>
@@ -77,14 +80,17 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
         {user ? (
           <>
             <Bell />
-            <span className="hidden text-slate-400 sm:inline">{user.email}{user.role === "admin" ? " · admin" : ""}</span>
+            <Link href="/lab/assinatura" className="hidden text-slate-400 hover:text-white sm:inline">{user.email}{user.role === "admin" ? " · admin" : ""}</Link>
             <button className="rounded-lg border border-white/10 px-3 py-1.5 text-slate-300 hover:bg-white/5"
               onClick={async () => { await api("/auth/logout", { method: "POST", json: {} }); await refreshUser(); router.refresh(); }}>
               Sair
             </button>
           </>
         ) : user === null ? (
-          <Link href="/lab/entrar" className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-navy-950">Entrar</Link>
+          <>
+            <Link href="/lab/entrar" className="rounded-lg px-3 py-1.5 text-slate-200 hover:text-white">Entrar</Link>
+            <Link href="/planos" className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-ink-950">Ver planos</Link>
+          </>
         ) : null}
       </div>
     </div>
@@ -96,7 +102,7 @@ export function LabShell({ children }: { children: React.ReactNode }) {
   return (
     <LabProvider>
       <div className="flex min-h-screen">
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-white/5 bg-navy-950/60 p-4 lg:flex">
+        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-white/5 bg-ink-900/70 p-4 lg:flex">
           <Link href="/" className="mb-6 px-2"><Logo /></Link>
           <Sidebar />
           <p className="mt-auto px-2 text-[11px] leading-relaxed text-slate-500">Sorteios são aleatórios. Nenhuma análise garante resultados. +18</p>

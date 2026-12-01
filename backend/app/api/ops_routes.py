@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.data import rules_or_404
 from app.db import SessionLocal, get_db
 from app.ingestion import independent, service
-from app.models import Draw, GameCheck, ImportJob, ImportLog, User, UserGame
+from app.models import GameCheck, ImportJob, ImportLog, User, UserGame
 from app.ops import pipeline, schedule, state, worker
 from app.results import conference
 from app.security import require_admin

@@ -10,10 +10,8 @@ from __future__ import annotations
 import time
 
 import numpy as np
-from scipy import stats as sps
 
 from app.engine import stats as S
-from app.engine.features import draws_to_masks
 from app.engine.stats import benjamini_hochberg
 from app.science import patterns, theory
 from app.science.common import Dataset, indicator, synthetic

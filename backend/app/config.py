@@ -42,7 +42,34 @@ class Settings(BaseSettings):
     science_max_memory_mb: int = 1536
     science_nice: int = 10
     science_poll_s: float = 15.0
-    science_api_max_concurrent: int = 2  # ex.: http://frontend:3000 (verificação de saúde no painel)
+    science_api_max_concurrent: int = 2
+    # Fase 12 — Commercial Edition
+    billing_enabled: bool = True
+    billing_live_approved: bool = False  # cobrança real só após HTTPS, jurídico, gateway e autorização comercial
+    payment_provider: str = "sandbox"  # sandbox | asaas
+    sandbox_webhook_secret: str | None = None
+    asaas_api_key: str | None = None
+    asaas_webhook_token: str | None = None
+    asaas_environment: str = "sandbox"  # sandbox | production
+    entitlements_enforced: bool = False
+    grace_days: int = 5
+    checkout_ttl_hours: int = 48
+    withdrawal_days: int = 7  # direito de arrependimento (art. 49 do CDC)
+    email_verification_required: bool = True
+    admin_mfa_required: bool = True
+    login_max_failures: int = 5
+    login_lock_minutes: int = 15
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    smtp_starttls: bool = True
+    public_base_url: str = "http://localhost:3000"
+    ai_price_input_usd_per_mtok: float | None = None  # configure com a tabela oficial do provedor
+    ai_price_output_usd_per_mtok: float | None = None
+    ai_daily_budget_usd: float | None = None  # disjuntor global de custo
+    ai_max_concurrent: int = 4  # ex.: http://frontend:3000 (verificação de saúde no painel)
     external_provider_enabled: bool = False
     external_provider_name: str | None = None
     external_provider_url: str | None = None
@@ -57,6 +84,8 @@ class Settings(BaseSettings):
     rate_limit_leads: str = "5/minute"
     rate_limit_auth: str = "10/minute"
     rate_limit_ai: str = "20/hour"
+    rate_limit_checkout: str = "10/hour"
+    rate_limit_email: str = "5/hour"
 
     admin_email: str | None = None
     admin_password: str | None = None

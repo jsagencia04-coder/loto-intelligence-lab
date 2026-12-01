@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
+import { CompanyLine } from "./CompanyLine";
 
 export function Footer() {
   return (
-    <footer className="border-t border-white/5 bg-navy-950 pb-24 pt-14 md:pb-10">
+    <footer className="border-t border-white/5 bg-ink-950 pb-24 pt-14 md:pb-10">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 md:grid-cols-4 md:px-6">
         <div className="md:col-span-2">
           <Logo />
@@ -19,13 +20,18 @@ export function Footer() {
             <li><Link href="/metodologia" className="hover:text-white">Metodologia</Link></li>
             <li><Link href="/transparencia" className="hover:text-white">Transparência</Link></li>
             <li><Link href="/lab/auditoria" className="hover:text-white">Auditoria pública</Link></li>
+            <li><Link href="/planos" className="hover:text-white">Planos</Link></li>
+            <li><Link href="/ajuda" className="hover:text-white">Ajuda</Link></li>
           </ul>
         </nav>
         <nav aria-label="Legal" className="text-sm">
           <p className="mb-3 font-semibold text-white">Legal</p>
           <ul className="space-y-2 text-slate-400">
-            <li><Link href="/privacidade" className="hover:text-white">Privacidade</Link></li>
             <li><Link href="/termos" className="hover:text-white">Termos de uso</Link></li>
+            <li><Link href="/privacidade" className="hover:text-white">Privacidade</Link></li>
+            <li><Link href="/legal/cancelamento" className="hover:text-white">Cancelamento</Link></li>
+            <li><Link href="/legal/reembolso" className="hover:text-white">Reembolso</Link></li>
+            <li><Link href="/legal/cookies" className="hover:text-white">Cookies</Link></li>
             <li><a href={`mailto:${process.env.NEXT_PUBLIC_CONTACT_EMAIL || "contato@example.com"}`} className="hover:text-white">Contato</a></li>
           </ul>
         </nav>
@@ -39,7 +45,7 @@ export function Footer() {
             Esta plataforma não comercializa apostas e não tem vínculo com a CAIXA.
           </p>
         </div>
-        <p className="mt-6 text-xs text-slate-600">© {new Date().getFullYear()} LOTO INTELLIGENCE LAB.</p>
+        <CompanyLine />
       </div>
     </footer>
   );

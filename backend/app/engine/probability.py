@@ -106,7 +106,6 @@ def fixed_prize_expectation(rules: LotteryRules, picked: int, on=None, contest_t
     E[R$] = Σ_x P(X=x) · Σ_j C(x,j)·C(n−x,15−j) · prêmio_fixo(j)
     Faixas variáveis (14 e 15) dependem do rateio e NÃO entram no cálculo.
     """
-    from decimal import Decimal
 
     from app.lotteries.registry import NoRuleInForce
 

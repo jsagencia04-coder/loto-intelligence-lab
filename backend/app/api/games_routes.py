@@ -16,6 +16,8 @@ from app.results import conference, notify
 from app.results.conference import check_dict, numbers_hash
 from app.security import current_user
 
+from app.billing.entitlements import require_feature  # noqa: E402
+
 router = APIRouter(prefix="/api", tags=["meus jogos e notificações"])
 RecordType = Literal["simulacao", "aposta_informada"]
 
@@ -89,7 +91,7 @@ def _latest_checks(db, ids) -> dict[str, GameCheck]:
 
 @router.get("/my-games")
 def list_games(lottery: str = "lotofacil", contest: int | None = None, record_type: RecordType | None = None,
-               limit: int = Query(200, ge=1, le=1000), db: Session = Depends(get_db), user: User = Depends(current_user)):
+               limit: int = Query(200, ge=1, le=1000), db: Session = Depends(get_db), user: User = Depends(current_user), _ent: User = Depends(require_feature("my_games"))):
     rules_or_404(lottery)
     q = select(UserGame).where(UserGame.owner_id == user.id, UserGame.lottery == lottery)
     if contest:
@@ -115,7 +117,7 @@ def list_games(lottery: str = "lotofacil", contest: int | None = None, record_ty
 
 
 @router.get("/my-games/{gid}")
-def get_game(gid: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def get_game(gid: str, db: Session = Depends(get_db), user: User = Depends(current_user), _ent: User = Depends(require_feature("my_games"))):
     g = db.get(UserGame, gid)
     if not g or g.owner_id != user.id:
         raise HTTPException(404, "Registro não encontrado")
@@ -125,7 +127,7 @@ def get_game(gid: str, db: Session = Depends(get_db), user: User = Depends(curre
 
 
 @router.post("/my-games", status_code=201)
-def create_game(body: GameIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def create_game(body: GameIn, db: Session = Depends(get_db), user: User = Depends(current_user), _ent: User = Depends(require_feature("my_games"))):
     rules = rules_or_404(body.lottery)
     nums = _validate_numbers(rules, body.numbers)
     contest = body.reference_contest or _next_contest(db, rules.slug)
@@ -139,7 +141,7 @@ def create_game(body: GameIn, db: Session = Depends(get_db), user: User = Depend
 
 
 @router.post("/my-games/from-record/{rid}", status_code=201)
-def from_record(rid: str, body: FromRecordIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def from_record(rid: str, body: FromRecordIn, db: Session = Depends(get_db), user: User = Depends(current_user), _ent: User = Depends(require_feature("my_games"))):
     """Copia os jogos de um registro de auditoria (estratégia pré-registrada) para Meus Jogos."""
     r = db.scalar(select(StrategyRecord).where(StrategyRecord.id == rid))
     if not r or r.owner_id != user.id:
@@ -161,7 +163,7 @@ def from_record(rid: str, body: FromRecordIn, db: Session = Depends(get_db), use
 
 
 @router.delete("/my-games/{gid}")
-def delete_game(gid: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def delete_game(gid: str, db: Session = Depends(get_db), user: User = Depends(current_user), _ent: User = Depends(require_feature("my_games"))):
     g = db.get(UserGame, gid)
     if not g or g.owner_id != user.id:
         raise HTTPException(404, "Registro não encontrado")
@@ -182,7 +184,7 @@ class PrefsIn(BaseModel):
 
 @router.get("/notifications")
 def notifications(unread_only: bool = False, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
-                  db: Session = Depends(get_db), user: User = Depends(current_user)):
+                  db: Session = Depends(get_db), user: User = Depends(current_user), _ent: User = Depends(require_feature("notifications"))):
     q = select(Notification).where(Notification.user_id == user.id)
     if unread_only:
         q = q.where(Notification.read_at.is_(None))

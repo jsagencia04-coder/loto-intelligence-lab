@@ -20,6 +20,9 @@ from app.science import ALGORITHM_VERSION, dna, evidence, hypotheses, patterns, 
 from app.science.common import clean, data_version, load
 from app.security import current_user, optional_user, require_admin
 
+from app.billing import entitlements as ent  # noqa: E402
+from app.billing.entitlements import require_feature  # noqa: E402
+
 router = APIRouter(prefix="/api/science", tags=["LOTO SCIENCE ENGINE"])
 _sem = threading.BoundedSemaphore(get_settings().science_api_max_concurrent)
 ANALYSES = {"cooccurrence": patterns.cooccurrence, "triplets": patterns.triplets, "intervals": patterns.intervals,
@@ -111,7 +114,7 @@ def overview(lottery: str, db: Session = Depends(get_db), me: User | None = Depe
 
 @router.get("/{lottery}/dna/compare")
 @limiter.limit("60/minute")
-def dna_compare(request: Request, lottery: str, a: int = Query(..., ge=1), b: int = Query(..., ge=1), db: Session = Depends(get_db)):
+def dna_compare(request: Request, lottery: str, a: int = Query(..., ge=1), b: int = Query(..., ge=1), db: Session = Depends(get_db), _ent: User = Depends(require_feature("science_lab"))):
     rules_or_404(lottery)
     with _Light():
         ds = load(db, lottery)
@@ -123,7 +126,7 @@ def dna_compare(request: Request, lottery: str, a: int = Query(..., ge=1), b: in
 
 @router.get("/{lottery}/dna/{contest}")
 @limiter.limit("60/minute")
-def dna_one(request: Request, lottery: str, contest: int, db: Session = Depends(get_db)):
+def dna_one(request: Request, lottery: str, contest: int, db: Session = Depends(get_db), _ent: User = Depends(require_feature("science_lab"))):
     rules_or_404(lottery)
     with _Light():
         ds = load(db, lottery)
@@ -136,7 +139,7 @@ def dna_one(request: Request, lottery: str, contest: int, db: Session = Depends(
 @router.get("/{lottery}/dna-period")
 @limiter.limit("30/minute")
 def dna_period(request: Request, lottery: str, from_contest: int | None = Query(None, ge=1), to_contest: int | None = Query(None, ge=1),
-               db: Session = Depends(get_db)):
+               db: Session = Depends(get_db), _ent: User = Depends(require_feature("science_lab"))):
     rules_or_404(lottery)
     if from_contest is None and to_contest is None:
         c = service.cached(db, "dna_period", lottery)
@@ -152,7 +155,7 @@ def dna_period(request: Request, lottery: str, from_contest: int | None = Query(
 @router.get("/{lottery}/patterns/{analysis}")
 @limiter.limit("30/minute")
 def pattern(request: Request, lottery: str, analysis: str, from_contest: int | None = Query(None, ge=1),
-            to_contest: int | None = Query(None, ge=1), db: Session = Depends(get_db)):
+            to_contest: int | None = Query(None, ge=1), db: Session = Depends(get_db), _ent: User = Depends(require_feature("science_lab"))):
     rules_or_404(lottery)
     if analysis not in ANALYSES:
         raise HTTPException(404, f"Análises disponíveis: {list(ANALYSES)}")
@@ -231,7 +234,9 @@ def templates():
 
 @router.post("/hypotheses", status_code=201)
 @limiter.limit("20/hour")
-def create_hypothesis(request: Request, body: HypothesisIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def create_hypothesis(request: Request, body: HypothesisIn, db: Session = Depends(get_db), user: User = Depends(current_user), _ent: User = Depends(require_feature("science_lab"))):
+    ent.check_limit(db, _ent, "hypotheses_month", "hypotheses", "month")
+    ent.record_usage(db, getattr(_ent, "id", None), "hypotheses")
     rules_or_404(body.lottery)
     try:
         h = hypotheses.create(db, owner_id=user.id, **body.model_dump())
@@ -268,7 +273,7 @@ def get_hypothesis(hid: str, db: Session = Depends(get_db), me: User | None = De
 
 
 @router.post("/hypotheses/{hid}/evaluate", status_code=202)
-def evaluate_hypothesis(hid: str, _: dict | None = None, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def evaluate_hypothesis(hid: str, _: dict | None = None, db: Session = Depends(get_db), user: User = Depends(current_user), _ent: User = Depends(require_feature("science_lab"))):
     h = _get_hyp(db, hid, user)
     if h.owner_id != user.id and user.role != "admin":
         raise HTTPException(404, "Hipótese não encontrada")
@@ -290,14 +295,18 @@ def _send(rep: dict, fmt: str, name: str) -> Response:
 
 @router.get("/reports/experiment/{eid}.{fmt}")
 @limiter.limit("30/minute")
-def report_experiment(request: Request, eid: str, fmt: str, db: Session = Depends(get_db), me: User | None = Depends(optional_user)):
+def report_experiment(request: Request, eid: str, fmt: str, db: Session = Depends(get_db), me: User | None = Depends(optional_user), _ent: User = Depends(require_feature("reports_advanced"))):
+    ent.check_limit(db, _ent, "reports_day", "reports", "day")
+    ent.record_usage(db, getattr(_ent, "id", None), "reports")
     e = registry.as_dict(_get_exp(db, eid, me))
     return _send(reports.from_experiment(e), fmt, f"experimento-{eid[:8]}")
 
 
 @router.get("/reports/{lottery}/{kind}.{fmt}")
 @limiter.limit("30/minute")
-def report_kind(request: Request, lottery: str, kind: str, fmt: str, db: Session = Depends(get_db)):
+def report_kind(request: Request, lottery: str, kind: str, fmt: str, db: Session = Depends(get_db), _ent: User = Depends(require_feature("reports_advanced"))):
+    ent.check_limit(db, _ent, "reports_day", "reports", "day")
+    ent.record_usage(db, getattr(_ent, "id", None), "reports")
     rules_or_404(lottery)
     c = service.cached(db, kind, lottery) if kind in ("randomness", "arena") else None
     if not c or not c["payload"]:
@@ -327,6 +336,9 @@ def run_kind(lottery: str, kind: str, _: dict | None = None, db: Session = Depen
 
 # rota genérica por último (não captura /experiments, /hypotheses, /reports, /admin)
 @router.get("/{lottery}/{kind}")
-def cached_kind(lottery: str, kind: Literal["randomness", "arena", "calibration", "patterns"], db: Session = Depends(get_db)):
+def cached_kind(lottery: str, kind: Literal["randomness", "arena", "calibration", "patterns"], db: Session = Depends(get_db), _ent: User = Depends(require_feature("science_lab"))):
+    if kind == "arena" and get_settings().entitlements_enforced and not ent.has_feature(db, _ent, "arena"):
+        raise HTTPException(402, {"code": "plan_required", "feature": "arena", "label": "Arena científica",
+                                  "message": "Disponível nos planos que incluem: Arena científica."})
     rules_or_404(lottery)
     return service.cached(db, kind, lottery)

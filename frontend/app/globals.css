@@ -1,15 +1,39 @@
 @import "tailwindcss";
 
+/* LOTO INTELLIGENCE LAB — Design System 1.0 (Commercial Edition)
+   Paleta: fundo #070B14 · superfície #0D1525 · primária #00E5A0 · ciência #38BDF8 · IA #795CFF ·
+   premium #D4AF37 · texto #F8FAFC · texto secundário #94A3B8. Ver docs/DESIGN_SYSTEM.md */
 @theme {
-  --color-navy-950: #050b17;
-  --color-navy-900: #0a1628;
-  --color-navy-850: #0d1c33;
-  --color-navy-800: #12233f;
-  --color-navy-700: #1b3157;
-  --color-emerald-glow: #10b981;
-  --color-gold: #c9a227;
-  --color-gold-soft: #e2c766;
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-ink-950: #070b14;
+  --color-ink-900: #0a1020;
+  --color-ink-800: #0d1525;
+  --color-ink-700: #16213a;
+  --color-ink-600: #22304f;
+
+  /* compatibilidade: tokens anteriores apontam para a nova paleta */
+  --color-navy-950: #060a12;
+  --color-navy-900: #070b14;
+  --color-navy-850: #0b1120;
+  --color-navy-800: #0d1525;
+  --color-navy-700: #16213a;
+
+  --color-mint: #00e5a0;
+  --color-sky-brand: #38bdf8;
+  --color-violet-brand: #795cff;
+  --color-gold: #d4af37;
+  --color-gold-soft: #e6c964;
+  --color-emerald-glow: #00e5a0;
+
+  /* a cor de ação do produto é a menta da marca */
+  --color-emerald-200: #b3fbe3;
+  --color-emerald-300: #6bf5cb;
+  --color-emerald-400: #2eedb2;
+  --color-emerald-500: #00e5a0;
+  --color-emerald-600: #00b880;
+  --color-emerald-700: #008f64;
+
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Manrope Variable", "Manrope", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -22,26 +46,92 @@ html {
 }
 
 body {
-  background: var(--color-navy-900);
-  color: #e6edf7;
+  background: var(--color-ink-950);
+  color: #f8fafc;
   -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
 }
 
 .grid-bg {
   background-image:
-    linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+    linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
   background-size: 48px 48px;
 }
 
 .card {
   border-radius: 1.25rem;
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  background: linear-gradient(180deg, rgba(18, 35, 63, 0.75), rgba(13, 28, 51, 0.75));
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  background: linear-gradient(180deg, rgba(16, 26, 46, 0.82), rgba(13, 21, 37, 0.82));
 }
+
+.glass {
+  border: 1px solid rgba(248, 250, 252, 0.08);
+  background: rgba(13, 21, 37, 0.55);
+  backdrop-filter: blur(14px);
+}
+
+.text-gradient {
+  background: linear-gradient(92deg, #f8fafc 0%, #6bf5cb 45%, #38bdf8 75%, #795cff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ring-premium {
+  box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.45), 0 30px 80px -40px rgba(212, 175, 55, 0.45);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.85rem;
+  background: #00e5a0;
+  color: #04130d;
+  font-weight: 700;
+  padding: 0.85rem 1.5rem;
+  box-shadow: 0 0 40px -12px rgba(0, 229, 160, 0.8);
+  transition: background 0.15s, transform 0.15s;
+}
+.btn-primary:hover { background: #2eedb2; }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(248, 250, 252, 0.15);
+  color: #f8fafc;
+  font-weight: 600;
+  padding: 0.85rem 1.5rem;
+  transition: background 0.15s;
+}
+.btn-ghost:hover { background: rgba(248, 250, 252, 0.05); }
+
+.input {
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(248, 250, 252, 0.1);
+  background: #070b14;
+  padding: 0.7rem 0.9rem;
+  color: #f8fafc;
+}
+.input:focus { border-color: rgba(0, 229, 160, 0.6); outline: none; }
 
 .tnum {
   font-variant-numeric: tabular-nums;
+}
+
+.sandbox-stripe {
+  background: repeating-linear-gradient(135deg, rgba(212, 175, 55, 0.16) 0 12px, rgba(212, 175, 55, 0.06) 12px 24px);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -52,9 +142,14 @@ body {
     from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: none; }
   }
+  .float-slow { animation: floatSlow 9s ease-in-out infinite; }
+  @keyframes floatSlow {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+  }
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-emerald-glow);
+  outline: 2px solid #00e5a0;
   outline-offset: 2px;
 }
