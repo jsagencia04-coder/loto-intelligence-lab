@@ -31,6 +31,14 @@ def after_ingest(db: Session, lottery: str, result: dict | None, history: bool =
     strategies = evaluate_pending(db, lottery) if inserted else 0
     # 2) conferência de MEUS JOGOS (inclui reprocessamento de validação/correção)
     conf = conference.check_contests(db, lottery, touched, reason="validação oficial" if validated and not inserted else "automática")
+    if touched:  # atualização científica no worker separado (não bloqueia a sincronização)
+        try:
+            from app.science.service import enqueue_refresh
+
+            enqueue_refresh(db, lottery, reason="novos dados" if inserted else "validação/correção")
+        except Exception:  # noqa: BLE001 — a sincronização não depende do motor científico
+            log.exception("falha ao enfileirar atualização científica")
+            db.rollback()
     out = {"inserted": len(inserted), "validated": len(validated), "diverged": len(diverged),
            "strategy_outcomes": strategies, "checks_created": conf["created"], "notifications": 0}
     if not notify_users:

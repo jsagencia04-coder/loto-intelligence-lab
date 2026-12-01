@@ -9,15 +9,19 @@ from sqlalchemy.orm import Session
 from app.models import SystemState
 
 DEFAULT_SCHEDULE = {
+    "version": 2,
     "timezone": "America/Sao_Paulo",
-    # dias: 0=segunda … 6=domingo. Janelas de maior frequência perto dos sorteios.
+    # Calendário CAIXA vigente desde 19/07/2026: sorteios de segunda a sexta às 21h e aos domingos às 11h;
+    # sem sorteios aos sábados e feriados nacionais (fonte: loterias.caixa.gov.br/Paginas/regras-sorteios.aspx).
+    # Dias: 0=segunda … 6=domingo. Sábado fica no intervalo padrão (de hora em hora).
     "windows": [
-        {"name": "sorteios noturnos (seg–sáb)", "days": [0, 1, 2, 3, 4, 5], "start": "20:00", "end": "23:59", "every_min": 10},
-        {"name": "domingo", "days": [6], "start": "10:00", "end": "14:00", "every_min": 10},
+        {"name": "sorteios noturnos (seg–sex, 21h)", "days": [0, 1, 2, 3, 4], "start": "20:00", "end": "23:59", "every_min": 10},
+        {"name": "sorteio de domingo (11h)", "days": [6], "start": "10:00", "end": "14:00", "every_min": 10},
     ],
     "default_every_min": 60,
-    # datas especiais (feriados, concursos especiais, mudanças de calendário): {"date": "AAAA-MM-DD", "start", "end", "every_min"}
+    # exceções (concursos especiais, feriados, mudanças de calendário): {"date": "AAAA-MM-DD", "start", "end", "every_min"}
     "special": [],
+    "source": "https://loterias.caixa.gov.br/Paginas/regras-sorteios.aspx",
 }
 
 

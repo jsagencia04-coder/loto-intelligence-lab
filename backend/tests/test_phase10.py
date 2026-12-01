@@ -266,6 +266,8 @@ def test_schedule_intervals_in_sao_paulo():
     assert schedule.interval_minutes(utc(2026, 12, 6, 14, 0), cfg)[0] == 10   # dom 11:00 SP
     assert schedule.interval_minutes(utc(2026, 12, 1, 18, 0), cfg)[0] == 60   # ter 15:00 SP
     assert schedule.interval_minutes(utc(2026, 12, 6, 20, 0), cfg)[0] == 60   # dom 17:00 SP
+    assert schedule.interval_minutes(utc(2026, 12, 6, 0, 30), cfg)[0] == 60   # sáb 21:30 SP: sem sorteio (calendário de 19/07/2026)
+    assert schedule.interval_minutes(utc(2026, 12, 5, 0, 30), cfg)[0] == 10   # sex 21:30 SP
     sp = {**cfg, "special": [{"date": "2026-12-24", "start": "12:00", "end": "18:00", "every_min": 15}]}
     assert schedule.interval_minutes(utc(2026, 12, 24, 16, 0), sp) == (15, "especial 2026-12-24")
     assert schedule.next_run(None, utc(2026, 12, 1, 18, 0), cfg) == utc(2026, 12, 1, 18, 0)  # roda na inicialização

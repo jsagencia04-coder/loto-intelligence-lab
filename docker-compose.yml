@@ -44,6 +44,24 @@ services:
     stop_grace_period: 30s
     healthcheck: { disable: true }
 
+  science:
+    # Worker científico (app/science/worker.py), separado do worker de sincronização.
+    # Limites de recursos: 1 CPU, 2 GB de memória no contêiner; RLIMIT_AS e nice dentro do processo.
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://loto:${POSTGRES_PASSWORD}@db:5432/loto
+      TZ: America/Sao_Paulo
+      SCIENCE_MAX_MEMORY_MB: ${SCIENCE_MAX_MEMORY_MB:-1536}
+    depends_on:
+      backend: { condition: service_healthy }
+    entrypoint: ["python", "-m", "app.science.worker"]
+    cpus: ${SCIENCE_CPUS:-1.0}
+    mem_limit: ${SCIENCE_MEM_LIMIT:-2g}
+    stop_grace_period: 30s
+    healthcheck: { disable: true }
+
   frontend:
     build:
       context: ./frontend

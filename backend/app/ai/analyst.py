@@ -36,6 +36,9 @@ Regras inegociáveis:
    (OFICIAL VALIDADO, FONTE INDEPENDENTE, AGUARDANDO VALIDAÇÃO, DIVERGÊNCIA IDENTIFICADA): informe quando a
    análise usar resultados de fonte independente ainda não conferidos com a CAIXA.
 7. Responda em português do Brasil, de forma objetiva, citando método, amostra e limitações.
+8. Ao usar o Science Engine: o Evidence Score mede qualidade da evidência, nunca chance de ganhar. Sinais do monitor de
+   aleatoriedade exigem investigação adicional e não indicam fraude. Resultados exploratórios não são recomendação de aposta.
+   Para explicar uma rejeição ou não rejeição, consulte o detalhe do experimento (p ajustado, efeito, IC, regra de classificação).
 """
 
 TOOLS = [
@@ -80,6 +83,27 @@ TOOLS = [
          "params": {"type": "object"}, "max_steps": {"type": "integer", "maximum": 500}, "seed": {"type": "integer"}}}},
     {"name": "audit_records", "description": "Lista registros públicos de estratégias pré-registradas e seus resultados posteriores.",
      "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "maximum": 50}}}},
+    # ---- LOTO SCIENCE ENGINE ----
+    {"name": "science_contest_dna", "description": "DNA estatístico de um concurso: soma, média, mediana, variância, pares/ímpares, primos, múltiplos, sequências, amplitude, linhas/colunas, repetições, distâncias, entropia e posição em relação às distribuições teóricas exatas.",
+     "parameters": {"type": "object", "required": ["contest"], "properties": {"lottery": {"type": "string", "default": "lotofacil"}, "contest": {"type": "integer"}}}},
+    {"name": "science_compare_contests", "description": "Compara o DNA estatístico de dois concursos.",
+     "parameters": {"type": "object", "required": ["a", "b"], "properties": {"lottery": {"type": "string", "default": "lotofacil"}, "a": {"type": "integer"}, "b": {"type": "integer"}}}},
+    {"name": "science_compare_periods", "description": "Compara dois períodos (intervalos de concursos): cada característica vs. distribuição teórica, com BH, e a diferença entre os períodos.",
+     "parameters": {"type": "object", "required": ["a_from", "a_to", "b_from", "b_to"], "properties": {"lottery": {"type": "string", "default": "lotofacil"},
+         "a_from": {"type": "integer"}, "a_to": {"type": "integer"}, "b_from": {"type": "integer"}, "b_to": {"type": "integer"}}}},
+    {"name": "science_experiments", "description": "Lista experimentos registrados (inclui negativos e inconclusivos). Filtros: kind (hypothesis, pattern, randomness, arena, calibration), evidence_class (insuficiente, exploratoria, inconclusiva, replicada, contraditoria).",
+     "parameters": {"type": "object", "properties": {"lottery": {"type": "string", "default": "lotofacil"}, "kind": {"type": "string"},
+         "evidence_class": {"type": "string"}, "limit": {"type": "integer", "maximum": 30}}}},
+    {"name": "science_experiment_detail", "description": "Detalhe completo de um experimento (hipótese, H0, método, amostra, período, parâmetros, seed, versão, resultado, IC, efeito, correção, limitações, classificação e componentes do índice de evidência). Use para explicar por que uma hipótese foi rejeitada ou não.",
+     "parameters": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}},
+    {"name": "science_evidence_criteria", "description": "Critérios, pesos e regras de classificação públicos do Evidence Score (qualidade da evidência; não é chance de ganhar).",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "science_randomness_monitor", "description": "Último resultado do monitor de aleatoriedade (testes, valores-p, BH, calibração de falsos positivos, sinais que exigem investigação).",
+     "parameters": {"type": "object", "properties": {"lottery": {"type": "string", "default": "lotofacil"}}}},
+    {"name": "science_arena", "description": "Último resultado da arena científica (walk-forward, teste independente, Holm).",
+     "parameters": {"type": "object", "properties": {"lottery": {"type": "string", "default": "lotofacil"}}}},
+    {"name": "science_report", "description": "Monta o conteúdo de um relatório científico de um experimento (objetivo, metodologia, fontes, resultados, limitações, conclusões).",
+     "parameters": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}},
 ]
 
 
@@ -134,6 +158,62 @@ def execute(db: Session, name: str, a: dict) -> dict:
                                   int(a.get("seed", 0)), baseline_reps=10, max_steps=min(int(a.get("max_steps", 200)), 500))
         r.pop("per_step", None)
         return r
+    if name.startswith("science_"):
+        return _science(db, name, a, lot)
+    raise ValueError(f"Ferramenta desconhecida: {name}")
+
+
+def _science(db: Session, name: str, a: dict, lot: str) -> dict:
+    """Ferramentas do Science Engine: só dados reais do backend; experimentos privados não são expostos."""
+    from app.models import ScienceExperiment
+    from app.science import dna as sdna
+    from app.science import evidence as sev
+    from app.science import registry as sreg
+    from app.science import reports as srep
+    from app.science import service as ssvc
+    from app.science.common import load as sload
+
+    if name == "science_contest_dna":
+        return sdna.contest_dna(sload(db, lot), int(a["contest"]))
+    if name == "science_compare_contests":
+        return sdna.compare_contests(sload(db, lot), int(a["a"]), int(a["b"]))
+    if name == "science_compare_periods":
+        ds = sload(db, lot)
+        A = sdna.period_vs_theory(ds.slice_contests(int(a["a_from"]), int(a["a_to"])))
+        B = sdna.period_vs_theory(ds.slice_contests(int(a["b_from"]), int(a["b_to"])))
+        diff = [{"feature": x["feature"], "label": x["label"], "mean_a": x["mean_observed"], "mean_b": y["mean_observed"],
+                 "theoretical": x["mean_theoretical"], "p_bh_a": x["p_bh"], "p_bh_b": y["p_bh"]}
+                for x, y in zip(A["features"], B["features"])]
+        return {"period_a": A["period"], "period_b": B["period"], "provenance_a": A["provenance"], "provenance_b": B["provenance"],
+                "features": diff, "note": "Diferenças descritivas entre períodos não indicam tendência futura."}
+    if name == "science_experiments":
+        q = select(ScienceExperiment).where(ScienceExperiment.lottery == lot, ScienceExperiment.is_public.is_(True))
+        if a.get("kind"):
+            q = q.where(ScienceExperiment.kind == a["kind"])
+        if a.get("evidence_class"):
+            q = q.where(ScienceExperiment.evidence_class == a["evidence_class"])
+        rows = db.scalars(q.order_by(ScienceExperiment.seq.desc()).limit(min(int(a.get("limit", 15)), 30))).all()
+        return {"experiments": [sreg.as_dict(e, full=False) for e in rows]}
+    if name in ("science_experiment_detail", "science_report"):
+        e = db.scalar(select(ScienceExperiment).where(ScienceExperiment.id == str(a["id"]), ScienceExperiment.is_public.is_(True)))
+        if not e:
+            return {"error": "Experimento não encontrado ou não público"}
+        d = sreg.as_dict(e)
+        return srep.from_experiment(d) if name == "science_report" else d
+    if name == "science_evidence_criteria":
+        return sev.criteria()
+    if name == "science_randomness_monitor":
+        c = ssvc.cached(db, "randomness", lot)
+        p = c["payload"] or {}
+        return {"status": c["status"], "tests": p.get("tests"), "signals": p.get("signals"),
+                "battery_false_positive_rate": p.get("battery_false_positive_rate"), "provenance": p.get("provenance"),
+                "interpretation": p.get("interpretation")}
+    if name == "science_arena":
+        c = ssvc.cached(db, "arena", lot)
+        p = c["payload"] or {}
+        return {"status": c["status"], "protocol": p.get("protocol"), "conclusion": p.get("conclusion"),
+                "models": [{k: m[k] for k in ("model", "label", "chosen_params", "test", "verdict")} for m in p.get("models", [])],
+                "disclaimer": p.get("disclaimer")}
     raise ValueError(f"Ferramenta desconhecida: {name}")
 
 

@@ -381,6 +381,10 @@ def test_26_every_ai_tool_executes_on_db(client, db):
         "budget_coverage": {"budget": 100}, "generate_portfolio": {"mode": "configurable", "games": 3, "seed": 1, "filters": {"odd": [7, 8]}},
         "monte_carlo": {"games": g, "simulations": 2000}, "hypothesis_test": {"type": "number_frequency", "number": 5},
         "backtest": {"strategy": "hot", "games": 2, "train_size": 280, "max_steps": 10}, "audit_records": {"limit": 5},
+        "science_contest_dna": {"contest": 5}, "science_compare_contests": {"a": 1, "b": 2},
+        "science_compare_periods": {"a_from": 1, "a_to": 100, "b_from": 101, "b_to": 200}, "science_experiments": {"limit": 3},
+        "science_experiment_detail": {"id": "inexistente"}, "science_evidence_criteria": {},
+        "science_randomness_monitor": {}, "science_arena": {}, "science_report": {"id": "inexistente"},
     }
     assert set(args) == {t["name"] for t in TOOLS}
     for name, a in args.items():

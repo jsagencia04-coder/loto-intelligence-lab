@@ -37,7 +37,12 @@ class Settings(BaseSettings):
     notify_recent_contests: int = 3  # só concursos recentes geram aviso de "novo resultado"
     worker_tick_s: float = 30.0
     worker_run_timeout_s: float = 900.0
-    frontend_internal_url: str | None = None  # ex.: http://frontend:3000 (verificação de saúde no painel)
+    frontend_internal_url: str | None = None
+    # Fase 11 — Science Engine
+    science_max_memory_mb: int = 1536
+    science_nice: int = 10
+    science_poll_s: float = 15.0
+    science_api_max_concurrent: int = 2  # ex.: http://frontend:3000 (verificação de saúde no painel)
     external_provider_enabled: bool = False
     external_provider_name: str | None = None
     external_provider_url: str | None = None

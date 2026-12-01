@@ -3,6 +3,8 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
+    Index,
+    text,
     Boolean,
     Date,
     DateTime,
@@ -362,3 +364,133 @@ def _freeze_game(mapper, connection, target):
     for f in _GAME_FROZEN:
         if st.attrs[f].history.has_changes():
             raise ImmutableRecordError("O registro original do jogo é preservado e não pode ser alterado")
+
+
+# ---------------------------------------------------------------------------
+# Fase 11 — LOTO SCIENCE ENGINE
+# ---------------------------------------------------------------------------
+
+
+class ScienceHypothesis(Base):
+    """Hipótese cadastrada. A especificação (modelo, parâmetros, janelas) é congelada no registro."""
+
+    __tablename__ = "science_hypotheses"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True)
+    lottery: Mapped[str] = mapped_column(String(30))
+    title: Mapped[str] = mapped_column(String(160))
+    statement: Mapped[str] = mapped_column(Text)
+    template: Mapped[str] = mapped_column(String(40))
+    params: Mapped[dict] = mapped_column(JSON)
+    kind: Mapped[str] = mapped_column(String(20))  # exploratoria | pre_registrada
+    alternative: Mapped[str] = mapped_column(String(12), default="two-sided")
+    alpha: Mapped[str] = mapped_column(String(10), default="0.05")
+    discovery_from: Mapped[int] = mapped_column(Integer)
+    discovery_to: Mapped[int] = mapped_column(Integer)
+    confirmation_from: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    confirmation_to: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    confirmation_min_draws: Mapped[int] = mapped_column(Integer, default=100)
+    prospective: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_contest_at_registration: Mapped[int] = mapped_column(Integer)
+    spec_hash: Mapped[str] = mapped_column(String(64))
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(30), default="registrada")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ScienceExperiment(Base):
+    """Registro imutável (append-only, encadeado por SHA-256) de toda execução, positiva ou não."""
+
+    __tablename__ = "science_experiments"
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
+    lottery: Mapped[str] = mapped_column(String(30), index=True)
+    kind: Mapped[str] = mapped_column(String(30), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    hypothesis: Mapped[str] = mapped_column(Text)
+    null_hypothesis: Mapped[str] = mapped_column(Text)
+    method: Mapped[str] = mapped_column(Text)
+    params: Mapped[dict] = mapped_column(JSON)
+    seed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    algorithm_version: Mapped[str] = mapped_column(String(40))
+    sample: Mapped[dict] = mapped_column(JSON)
+    period: Mapped[dict] = mapped_column(JSON)
+    result: Mapped[dict] = mapped_column(JSON)
+    ci: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    effect_size: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    correction: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    limitations: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(String(30))  # rejeita_h0 | nao_rejeita_h0 | inconclusivo | informativo
+    evidence_class: Mapped[str] = mapped_column(String(30), index=True)
+    evidence_score: Mapped[int] = mapped_column(Integer)
+    evidence_breakdown: Mapped[dict] = mapped_column(JSON)
+    stage: Mapped[str] = mapped_column(String(20))  # exploratoria | descoberta | confirmacao | monitoramento | arena
+    hypothesis_id: Mapped[str | None] = mapped_column(ForeignKey("science_hypotheses.id"), nullable=True, index=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=True)
+    data_version: Mapped[str] = mapped_column(String(64))
+    result_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class ScienceTask(Base):
+    """Fila do worker científico (separado do worker de sincronização)."""
+
+    __tablename__ = "science_tasks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    lottery: Mapped[str] = mapped_column(String(30))
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    priority: Mapped[int] = mapped_column(Integer, default=5)  # menor = mais prioritário
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)  # queued|running|done|failed|cancelled
+    dedup_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    checkpoint: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    result_ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cpu_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    peak_rss_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    __table_args__ = (Index("uq_science_task_active", "dedup_key", unique=True,
+                            postgresql_where=text("status IN ('queued','running') AND dedup_key IS NOT NULL")),)
+
+
+class ScienceCache(Base):
+    __tablename__ = "science_cache"
+    key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    lottery: Mapped[str] = mapped_column(String(30))
+    data_version: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSON)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+
+
+@event.listens_for(ScienceExperiment, "before_update")
+@event.listens_for(ScienceExperiment, "before_delete")
+def _forbid_experiment_change(*_):
+    raise ImmutableRecordError("Experimentos científicos registrados são imutáveis")
+
+
+_HYP_FROZEN = ("owner_id", "lottery", "template", "params", "kind", "alternative", "alpha", "discovery_from", "discovery_to",
+               "confirmation_from", "confirmation_to", "confirmation_min_draws", "prospective", "spec_hash", "created_at",
+               "last_contest_at_registration")
+
+
+@event.listens_for(ScienceHypothesis, "before_update")
+def _freeze_hypothesis(mapper, connection, target):
+    from sqlalchemy import inspect
+
+    st = inspect(target)
+    for f in _HYP_FROZEN:
+        if st.attrs[f].history.has_changes():
+            raise ImmutableRecordError("A especificação de uma hipótese registrada não pode ser alterada")

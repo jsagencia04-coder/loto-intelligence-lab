@@ -17,3 +17,4 @@ slowapi==0.1.10
 SQLAlchemy==2.1.9
 uvicorn[standard]==0.54.0
 tzdata==2026.6  # fuso America/Sao_Paulo no worker (imagem slim não traz zoneinfo)
+reportlab==5.0.1  # relatórios científicos em PDF
