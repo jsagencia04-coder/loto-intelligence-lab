@@ -35,7 +35,7 @@ def draw_dict(d: Draw, full: bool = True) -> dict:
            "imported_at": d.imported_at.isoformat() if d.imported_at else None}
     if full:
         out.update(prizes=d.prizes, prizes_source=d.prizes_source, prizes_source_label=source_label(d.prizes_source),
-                   location=d.location, source_detail=d.source_detail, official_detail=d.official_detail)
+                   location=d.location, source_detail=d.source_detail, official_detail=d.official_detail, extra=d.extra)
     return out
 
 

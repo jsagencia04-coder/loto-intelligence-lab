@@ -19,8 +19,8 @@ from sqlalchemy import func, select, text
 
 from app.config import get_settings
 from app.db import SessionLocal, engine
-from app.ingestion import independent, service
-from app.lotteries.registry import get_rules
+from app.ingestion import independent
+from app.lotteries.registry import REGISTRY, get_rules
 from app.models import Draw
 from app.ops import pipeline, schedule, state
 
@@ -61,7 +61,7 @@ def _needs_history(db, lottery: str) -> bool:
 
 
 def run_once(lottery: str = "lotofacil", trigger: str = "agendada", user_id: int | None = None,
-             independent_provider=None, caixa_provider=None) -> dict:
+             independent_provider=None) -> dict:
     """Uma rodada completa de sincronização. Retorna um resumo (também gravado em system_state)."""
     cfg = get_settings()
     t0 = time.monotonic()
@@ -89,14 +89,7 @@ def run_once(lottery: str = "lotofacil", trigger: str = "agendada", user_id: int
                 summary["steps"].append({"step": "pos-historico", **pipeline_out})
             if time.monotonic() - t0 > cfg.worker_run_timeout_s:
                 raise TimeoutError("tempo máximo da rodada excedido")
-            # 2) API oficial da CAIXA (respeita suspensão após 403)
-            lg = service.sync_caixa(db, lottery, client=caixa_provider, user_id=user_id)
-            summary["steps"].append({"step": "caixa_api", "status": lg.status, "http_status": lg.http_status,
-                                     "error_kind": lg.error_kind, "inserted": lg.inserted})
-            ok_any |= lg.status in ("success", "partial")
-            for k in agg:
-                agg[k] += (getattr(lg, "result", None) or {}).get(k, [])
-            # 3) fonte independente
+            # 2) fonte independente (a integração direta com a API interna da CAIXA foi removida)
             if cfg.independent_enabled:
                 lg2 = independent.sync_independent(db, lottery, provider=independent_provider, user_id=user_id)
                 summary["steps"].append({"step": "independente", "status": lg2.status, "http_status": lg2.http_status,
@@ -111,7 +104,8 @@ def run_once(lottery: str = "lotofacil", trigger: str = "agendada", user_id: int
             post = pipeline.after_ingest(db, lottery, agg)
             summary["steps"].append({"step": "pos-processamento", **post})
             have = sorted(db.scalars(select(Draw.contest).where(Draw.lottery == lottery)))
-            missing = [n for n in range(1, (have[-1] if have else 0) + 1) if n not in set(have)]
+            hs = set(have)
+            missing = [n for n in range(1, (have[-1] if have else 0) + 1) if n not in hs]
             summary.update(status="ok" if ok_any else "falha", new_contests=sorted(set(agg["inserted"])),
                            history_job=history_job, total=len(have), last_contest=have[-1] if have else None,
                            missing_count=len(missing), missing=missing[:50])
@@ -161,7 +155,24 @@ def _commercial_tick() -> None:
         log.exception("rotina comercial falhou")
 
 
-def main(lottery: str = "lotofacil") -> None:
+def lotteries() -> list[str]:
+    env = os.environ.get("WORKER_LOTTERIES", "").strip()
+    if env and env.lower() != "all":
+        return [x.strip() for x in env.split(",") if x.strip() in REGISTRY]
+    return [r.slug for r in REGISTRY.values() if r.validated]
+
+
+def run_round(trigger: str) -> list[dict]:
+    """Uma rodada para todas as modalidades (uma de cada vez, com o mesmo bloqueio)."""
+    out = []
+    for lot in lotteries():
+        if _stop:
+            break
+        out.append(run_once(lot, trigger=trigger))
+    return out
+
+
+def main() -> None:
     from app.logging_setup import setup_logging
 
     setup_logging()
@@ -177,20 +188,23 @@ def main(lottery: str = "lotofacil") -> None:
         if n:
             log.warning("jobs interrompidos serão retomados", extra={"jobs": n})
     last_run: datetime | None = None  # None => executa já na inicialização
-    log.info("worker iniciado", extra={"lottery": lottery, "tick_s": cfg.worker_tick_s})
+    lots = lotteries()
+    log.info("worker iniciado", extra={"lotteries": lots, "tick_s": cfg.worker_tick_s})
     while not _stop:
         now = utcnow()
         with SessionLocal() as db:
             sch = state.schedule(db)
             nxt = schedule.next_run(last_run, now, sch)
-            heartbeat(db, lottery, nxt, schedule.interval_minutes(now, sch)[1])
+            for lot in lots:
+                heartbeat(db, lot, nxt, schedule.interval_minutes(now, sch)[1])
         _commercial_tick()
         if now >= nxt:
-            run_once(lottery, trigger="agendada" if last_run else "inicialização")
+            run_round("agendada" if last_run else "inicialização")
             last_run = utcnow()
             with SessionLocal() as db:
                 nxt = schedule.next_run(last_run, last_run, state.schedule(db))
-                heartbeat(db, lottery, nxt, "após execução")
+                for lot in lots:
+                    heartbeat(db, lot, nxt, "após execução")
         for _ in range(int(cfg.worker_tick_s)):
             if _stop:
                 break
@@ -199,4 +213,4 @@ def main(lottery: str = "lotofacil") -> None:
 
 
 if __name__ == "__main__":
-    main(os.environ.get("WORKER_LOTTERY", "lotofacil"))
+    main()

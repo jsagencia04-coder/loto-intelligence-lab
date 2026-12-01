@@ -8,8 +8,8 @@ Regras invariáveis:
   (pendente de revisão), sem sobrescrever o dado atual.
 - Toda informação recebida de qualquer fonte vira uma ``DrawObservation``
   (proveniência e comparação entre fontes).
-- Após HTTP 403, a API interna da CAIXA é suspensa por ``caixa_403_cooldown_hours``:
-  a rotina automática não insiste; um administrador pode testar a conexão.
+- Origem automática: fonte independente (terceiros). A integração direta com a API interna
+  da CAIXA foi removida. Após HTTP 403 a fonte é suspensa por ``source_403_cooldown_hours``.
 """
 from __future__ import annotations
 
@@ -24,13 +24,11 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.ingestion.providers import (
-    CaixaInternalApiProvider,
     CaixaOfficialFileProvider,
     DrawIn,
     ProviderError,
     ValidationError,
     external_provider,
-    parse_caixa,
     parse_date,
 )
 from app.lotteries.registry import LotteryRules, get_rules
@@ -38,13 +36,9 @@ from app.models import Draw, DrawObservation, DrawRevision, ImportLog, ProviderS
 
 log = logging.getLogger("loto.ingestion")
 
-# compatibilidade com o nome usado anteriormente
-CaixaClient = CaixaInternalApiProvider
-__all__ = ["DrawIn", "ValidationError", "parse_caixa", "parse_date", "CaixaClient"]
+__all__ = ["DrawIn", "ValidationError", "parse_date"]
 
 PROVIDERS = {
-    "caixa_api": {"kind": "api", "official": True, "label": "API interna do portal CAIXA",
-                  "note": "Integração não documentada e sem garantia de disponibilidade."},
     "caixa_arquivo_oficial": {"kind": "file", "official": True, "label": "Arquivo oficial de resultados (portal CAIXA)",
                               "note": "XLSX/CSV baixado em 'Download de resultados' e enviado por um administrador."},
     "independente:loteriascaixa-api": {
@@ -100,7 +94,7 @@ def _record_failure(db: Session, st: ProviderState, err: ProviderError) -> None:
     st.consecutive_failures = (st.consecutive_failures or 0) + 1
     st.records_last_run = 0
     if err.kind == "forbidden":
-        hours = get_settings().caixa_403_cooldown_hours
+        hours = get_settings().source_403_cooldown_hours
         st.status = "blocked"
         st.suspended_until = now() + timedelta(hours=hours)
         log.warning("ALERTA fonte bloqueada", extra={"provider": st.name, "http_status": 403, "suspended_hours": hours})
@@ -244,6 +238,8 @@ def store(db: Session, rules: LotteryRules, items: list[DrawIn], lg: ImportLog, 
             same = sorted(existing.numbers) == d.numbers and (d.draw_date is None or existing.draw_date == d.draw_date)
             if same:
                 lg.duplicates += 1
+                if d.extra and existing.extra != d.extra:
+                    existing.extra = {**(existing.extra or {}), **d.extra}
                 if official and existing.validation_status != STATUS_OFFICIAL:
                     # conferência documental: concurso, data e dezenas conferem; a proveniência original é mantida
                     existing.validation_status = STATUS_OFFICIAL
@@ -280,7 +276,7 @@ def store(db: Session, rules: LotteryRules, items: list[DrawIn], lg: ImportLog, 
         db.add(Draw(lottery=rules.slug, contest=d.contest, draw_date=d.draw_date, numbers=d.numbers,
                     numbers_draw_order=d.draw_order, source=source, source_detail=detail, import_log_id=lg.id,
                     validation_status=status_new, prizes=d.prizes, prizes_source=source if d.prizes else None,
-                    location=d.location,
+                    location=d.location, extra=d.extra,
                     official_source=source if official else None, official_detail=(detail or "")[:255] if official else None,
                     official_validated_at=now() if official else None))
         lg.inserted += 1
@@ -316,64 +312,8 @@ def _preview(db: Session, rules: LotteryRules, items: list[DrawIn]) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Fonte 1 — API interna da CAIXA
+# Falhas de fonte
 # ---------------------------------------------------------------------------
-
-
-def sync_caixa(db: Session, lottery: str, client: CaixaInternalApiProvider | None = None, max_fetch: int = 100,
-               delay_s: float | None = None, force: bool = False, user_id: int | None = None) -> ImportLog:
-    rules = get_rules(lottery)
-    st = provider_state(db, lottery, "caixa_api")
-    lg = ImportLog(lottery=lottery, source="caixa_api", provider="caixa_api", errors=[], user_id=user_id, started_at=now())
-    db.add(lg)
-    db.commit()
-    if is_suspended(st) and not force:
-        lg.status = "skipped"
-        lg.error_kind = "suspended"
-        lg.http_status = st.last_http_status
-        return _finish(db, lg, f"API da CAIXA suspensa até {_aware(st.suspended_until).isoformat()} após {st.last_error_kind} "
-                               f"(HTTP {st.last_http_status}). Use 'Testar conexão' ou importe o arquivo oficial.")
-    provider = client or CaixaInternalApiProvider(lottery)
-    delay_s = get_settings().caixa_fetch_delay_s if delay_s is None else delay_s
-    try:
-        latest = validate_draw(rules, provider.fetch_latest())
-    except ProviderError as e:
-        return _fail(db, lg, st, e)
-    except ValidationError as e:
-        lg.status = "failed"
-        lg.error_kind = "invalid_response"
-        lg.http_status = 200
-        lg.errors = [f"Resposta recebida, mas reprovada na validação: {e}"]
-        lg.diagnostics = getattr(provider, "last_diagnostics", None)
-        _record_failure(db, st, ProviderError("invalid_response", str(e), 200))
-        return _finish(db, lg, "A fonte respondeu com dados inválidos; nada foi gravado.")
-    lg.http_status = 200
-    have = set(db.scalars(select(Draw.contest).where(Draw.lottery == lottery)))
-    all_missing = [n for n in range(1, latest.contest) if n not in have]
-    missing = all_missing[-max_fetch:]
-    items = [latest]
-    stopped = None
-    for n in missing:
-        try:
-            items.append(validate_draw(rules, provider.fetch_contest(n)))
-        except ProviderError as e:
-            lg.errors = [*lg.errors, f"concurso {n}: {e.kind}: {e}"]
-            if e.kind in ("forbidden", "rate_limited", "dns", "tls", "network"):
-                stopped = e
-                break
-        except ValidationError as e:
-            lg.errors = [*lg.errors, f"concurso {n}: {e}"]
-        if delay_s:
-            time.sleep(delay_s)
-    lg.result = store(db, rules, items, lg, "caixa_api", provider.base)
-    if stopped:
-        _record_failure(db, st, stopped)
-        lg.error_kind = stopped.kind
-    else:
-        _record_success(db, st, records=len(items), latest=latest.contest)
-    lg.diagnostics = getattr(provider, "last_diagnostics", None)
-    remaining = len(all_missing) - (len(items) - 1)
-    return _finish(db, lg, f"{remaining} concursos ainda pendentes; execute novamente." if remaining > 0 else None)
 
 
 def _fail(db: Session, lg: ImportLog, st: ProviderState, e: ProviderError) -> ImportLog:
@@ -381,45 +321,16 @@ def _fail(db: Session, lg: ImportLog, st: ProviderState, e: ProviderError) -> Im
     lg.error_kind = e.kind
     lg.http_status = e.http_status
     lg.diagnostics = e.diagnostics
-    lg.errors = [f"Fonte oficial indisponível: {e.kind}: {e}"]
+    lg.errors = [f"Fonte de resultados indisponível: {e.kind}: {e}"]
     _record_failure(db, st, e)
     hint = {
-        "forbidden": f"A CAIXA recusou o acesso deste servidor (HTTP 403). Novas tentativas automáticas suspensas por "
-                     f"{get_settings().caixa_403_cooldown_hours:g} h. Importe o arquivo oficial de resultados.",
+        "forbidden": f"A fonte recusou o acesso deste servidor (HTTP 403). Novas tentativas automáticas suspensas por "
+                     f"{get_settings().source_403_cooldown_hours:g} h.",
         "rate_limited": "Limite de requisições atingido; nova tentativa após o intervalo indicado pela fonte.",
-        "dns": "Falha de DNS ao resolver o servidor da CAIXA.",
-        "tls": "Falha TLS/certificado ao conectar à CAIXA.",
-    }.get(e.kind, "Fonte oficial indisponível. Utilize a importação do arquivo oficial ou manual por CSV.")
+        "dns": "Falha de DNS ao resolver o servidor da fonte de resultados.",
+        "tls": "Falha TLS/certificado ao conectar à fonte de resultados.",
+    }.get(e.kind, "Fonte de resultados indisponível; nova tentativa na próxima rodada automática.")
     return _finish(db, lg, hint)
-
-
-def test_connection(db: Session, lottery: str, client: CaixaInternalApiProvider | None = None, user_id: int | None = None) -> dict:
-    """Uma requisição à API interna (ignora a suspensão), sem gravar resultados."""
-    get_rules(lottery)
-    st = provider_state(db, lottery, "caixa_api")
-    provider = client or CaixaInternalApiProvider(lottery, origin="backend (teste de conexão)")
-    provider.max_retries = 0
-    lg = ImportLog(lottery=lottery, source="caixa_api", provider="caixa_api", errors=[], user_id=user_id,
-                   started_at=now(), dry_run=True)
-    db.add(lg)
-    db.commit()
-    result: dict
-    try:
-        d = provider.fetch_latest()
-        validate_draw(get_rules(lottery), d)
-        _record_success(db, st, records=0, latest=d.contest)
-        lg.status, lg.http_status = "success", 200
-        result = {"ok": True, "latest_contest": d.contest, "latest_date": str(d.draw_date) if d.draw_date else None}
-    except ProviderError as e:
-        _record_failure(db, st, e)
-        lg.status, lg.http_status, lg.error_kind, lg.errors = "failed", e.http_status, e.kind, [str(e)]
-        result = {"ok": False, "error_kind": e.kind, "http_status": e.http_status, "message": str(e)}
-    except ValidationError as e:
-        lg.status, lg.http_status, lg.error_kind, lg.errors = "failed", 200, "invalid_response", [str(e)]
-        result = {"ok": False, "error_kind": "invalid_response", "http_status": 200, "message": str(e)}
-    lg.diagnostics = provider.last_diagnostics
-    _finish(db, lg, "Teste de conexão (nenhum resultado gravado)")
-    return {**result, "diagnostics": provider.last_diagnostics, "provider": provider_status_dict(st), "import_id": lg.id}
 
 
 # ---------------------------------------------------------------------------
@@ -580,12 +491,13 @@ def _iso(dt: datetime | None) -> str | None:
 
 
 def providers_overview(db: Session, lottery: str) -> list[dict]:
-    names = ["caixa_api", "caixa_arquivo_oficial"]
+    names = ["caixa_arquivo_oficial"]
     if get_settings().independent_enabled:
         names.append(f"independente:{get_settings().independent_name}")
     for name in names:
         provider_state(db, lottery, name)
-    states = db.scalars(select(ProviderState).where(ProviderState.lottery == lottery).order_by(ProviderState.id)).all()
+    states = db.scalars(select(ProviderState).where(ProviderState.lottery == lottery, ProviderState.name != "caixa_api")
+                        .order_by(ProviderState.id)).all()
     out = [provider_status_dict(s) for s in states]
     s = get_settings()
     if not any(x["kind"] == "external" for x in out):
@@ -723,17 +635,9 @@ def apply_revision(db: Session, revision_id: int, user_id: int, accept: bool) ->
 if __name__ == "__main__":  # rotina de atualização (cron / agendador)
     import argparse
 
-    from app.db import SessionLocal
-    from app.engine.audit import evaluate_pending
-    from app.logging_setup import setup_logging
+    from app.ops.worker import run_once
 
-    setup_logging()
-    ap = argparse.ArgumentParser(description="Sincroniza resultados da API interna da CAIXA (respeita suspensões)")
+    ap = argparse.ArgumentParser(description="Executa uma rodada de sincronização pela fonte independente")
     ap.add_argument("--lottery", default="lotofacil")
-    ap.add_argument("--max-fetch", type=int, default=100)
     a = ap.parse_args()
-    with SessionLocal() as db:
-        lg = sync_caixa(db, a.lottery, max_fetch=a.max_fetch)
-        evaluated = evaluate_pending(db, a.lottery)
-        print({"status": lg.status, "inserted": lg.inserted, "http_status": lg.http_status, "error_kind": lg.error_kind,
-               "message": lg.message, "evaluated": evaluated})
+    print(run_once(a.lottery, trigger="manual"))

@@ -48,8 +48,24 @@ export function Kpi({ label, value, hint }: { label: string; value: React.ReactN
 export function Ball({ n, active = true, small }: { n: number; active?: boolean; small?: boolean }) {
   return (
     <span className={`tnum inline-grid place-items-center rounded-full font-semibold ${small ? "h-7 w-7 text-[11px]" : "h-8 w-8 text-xs"} ${active ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30" : "bg-white/5 text-slate-500"}`}>
-      {String(n).padStart(2, "0")}
+      {n === 100 ? "00" : String(n).padStart(2, "0")}
     </span>
+  );
+}
+
+/** Volante de dezenas para qualquer modalidade (1..universe). */
+export function NumberGrid({ universe, selected, onToggle, label }: { universe: number; selected: number[]; onToggle: (n: number) => void; label?: string }) {
+  const cols = universe > 31 ? "grid-cols-10" : universe === 31 ? "grid-cols-7" : "grid-cols-5";
+  const size = universe > 60 ? "h-7 w-7 text-[10px]" : "h-9 w-9 text-xs";
+  return (
+    <div className={`mt-2 grid w-max ${cols} gap-1.5`} role="group" aria-label={label || "Dezenas"}>
+      {Array.from({ length: universe }, (_, i) => i + 1).map((n) => (
+        <button key={n} type="button" onClick={() => onToggle(n)} aria-pressed={selected.includes(n)}
+          className={`tnum rounded-full font-semibold ${size} ${selected.includes(n) ? "bg-emerald-500 text-navy-950" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>
+          {n === 100 ? "00" : String(n).padStart(2, "0")}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -63,6 +79,8 @@ export function Loading({ label = "Calculando…" }: { label?: string }) {
 
 export function ErrorBox({ error }: { error: { status: number; message: string; code?: string } }) {
   if (error.code === "insufficient_data") return <NoData message={error.message} />;
+  if (error.code === "modality_limited")
+    return <div role="status" className="rounded-xl border border-sky-400/30 bg-sky-400/10 p-4 text-sm text-sky-100">{error.message}</div>;
   if (error.status === 401) return <NeedLogin />;
   if (error.status === 402) return <NeedPlan message={error.message} />;
   if (error.code === "mfa_setup_required" || error.code === "mfa_required") return <NeedMfa message={error.message} setup={error.code === "mfa_setup_required"} />;
@@ -76,7 +94,7 @@ export function NoData({ message }: { message?: string }) {
       <p className="font-semibold text-amber-200">Base de resultados oficiais insuficiente</p>
       <p className="mt-1 text-sm text-slate-300">{message || "Ainda não há concursos oficiais importados."}</p>
       <p className="mt-2 text-sm text-slate-400">
-        O laboratório não exibe estatísticas fictícias. Um administrador pode sincronizar com a CAIXA ou importar CSV em{" "}
+        O laboratório não exibe estatísticas fictícias. A sincronização automática (a cada 30 minutos) preenche a base; um administrador também pode sincronizar manualmente em{" "}
         <Link href="/lab/integridade" className="text-emerald-400 underline">Integridade da base</Link>.
       </p>
     </div>

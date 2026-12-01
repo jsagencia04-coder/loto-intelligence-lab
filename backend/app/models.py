@@ -66,6 +66,7 @@ class Draw(Base):
     prizes: Mapped[list | None] = mapped_column(JSON, nullable=True)  # [{hits, winners, prize}] tal como informado
     prizes_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
     location: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    extra: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # time, mês, 2º sorteio, próximo concurso
 
 
 class DrawRevision(Base):

@@ -45,6 +45,9 @@ def _pool_masks(rules: LotteryRules, pool: list[int], n: int, rng) -> np.ndarray
 
 
 def make_strategy(rules: LotteryRules, name: str, params: dict) -> Callable:
+    from app.engine.probability import require_enumerable
+
+    require_enumerable(rules, "o backtesting de estratégias")
     U = universe_masks(rules.universe, rules.drawn)
     window = int(params.get("window", 50))
     pool_size = int(params.get("pool_size", 18))
@@ -71,6 +74,9 @@ def make_strategy(rules: LotteryRules, name: str, params: dict) -> Callable:
 
 def walk_forward(rules: LotteryRules, draws, contests, strategy: str, params: dict, games: int,
                  train_size: int, seed: int = 0, baseline_reps: int = 20, max_steps: int = 1000, null_reps: int = 2000, family_size: int = 1) -> dict:
+    from app.engine.probability import require_enumerable
+
+    require_enumerable(rules, "o backtesting de estratégias")
     draws = validate_draws(rules, draws)
     contests = np.asarray(contests)
     T = draws.shape[0]

@@ -34,7 +34,7 @@ def numbers_hash(numbers) -> str:
     return hashlib.sha256(",".join(map(str, sorted(numbers))).encode()).hexdigest()
 
 
-def _estimate(rules, d: Draw, combos: dict[int, int], record_type: str) -> dict | None:
+def _estimate(rules, d: Draw, combos: dict[int, int], record_type: str, draw_no: int = 1) -> dict | None:
     if not any(combos.values()):
         return None
     lines, total, complete = [], 0.0, True
@@ -44,7 +44,7 @@ def _estimate(rules, d: Draw, combos: dict[int, int], record_type: str) -> dict 
         rule_id = rule.version
     except NoRuleInForce:
         fixed, rule_id = {}, None
-    informed = {p["hits"]: p for p in (d.prizes or [])}
+    informed = {p["hits"]: p for p in (d.prizes or []) if p.get("hits") is not None and p.get("draw", 1) == draw_no}
     for hits, count in sorted(combos.items(), reverse=True):
         if not count:
             continue
@@ -76,13 +76,26 @@ def check_game(db: Session, g: UserGame, d: Draw, reason: str = "automática") -
     nums = sorted(g.numbers)
     matched = [n for n in nums if n in drawn]
     combos = {str(k): v for k, v in multiple_bet_tier_counts(rules, len(nums), len(matched)).items()}
+    estimate = _estimate(rules, d, {int(k): v for k, v in combos.items()}, g.record_type)
+    second = (d.extra or {}).get("second_draw")
+    if second:  # Dupla Sena: a mesma aposta concorre no 2º sorteio
+        s2 = set(second)
+        m2 = [n for n in nums if n in s2]
+        c2 = {str(k): v for k, v in multiple_bet_tier_counts(rules, len(nums), len(m2)).items()}
+        e2 = _estimate(rules, d, {int(k): v for k, v in c2.items()}, g.record_type, draw_no=2)
+        estimate = dict(estimate or {"kind": "ESTIMATIVA", "total": 0.0, "complete": True, "lines": [], "note": ""})
+        estimate["second_draw"] = {"numbers": sorted(second), "hits": len(m2), "matched": m2, "combos_by_tier": c2,
+                                   "estimate": e2}
+        if e2:
+            estimate["total"] = round(float(estimate.get("total") or 0) + float(e2.get("total") or 0), 2)
+            estimate["complete"] = bool(estimate.get("complete", True)) and bool(e2.get("complete", True))
     t = datetime.now(timezone.utc)
     for old in db.scalars(select(GameCheck).where(GameCheck.game_id == g.id, GameCheck.superseded_at.is_(None))):
         old.superseded_at = t
     c = GameCheck(game_id=g.id, contest=d.contest, draw_numbers=sorted(d.numbers), draw_status=d.validation_status,
                   draw_source=d.official_source or d.source, fingerprint=fp, preliminary=d.validation_status != STATUS_OFFICIAL,
                   hits=len(matched), matched=matched, unmatched=[n for n in nums if n not in drawn], combos_by_tier=combos,
-                  estimate=_estimate(rules, d, {int(k): v for k, v in combos.items()}, g.record_type), reason=reason,
+                  estimate=estimate, reason=reason,
                   checked_at=t)
     db.add(c)
     db.flush()
@@ -111,7 +124,7 @@ def check_contests(db: Session, lottery: str, contests, reason: str = "automáti
             dist = defaultdict(int)
             for c in checks:
                 dist[c.hits] += 1
-            out[uid][contest] = {"records": len(checks), "best": max(c.hits for c in checks),
+            out[uid][contest] = {"records": len(checks), "best": max(c.hits for c in checks), "lottery": lottery,
                                  "distribution": dict(sorted(dist.items(), reverse=True)),
                                  "preliminary": any(c.preliminary for c in checks),
                                  "status": draws[contest].validation_status}

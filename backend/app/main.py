@@ -3,6 +3,7 @@ import threading
 import time
 import uuid
 
+from app.engine.probability import ModalityLimited
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -62,6 +63,11 @@ async def security_and_logging(request: Request, call_next):
     log.info("request", extra={"rid": rid, "method": request.method, "path": request.url.path,
                                "status": response.status_code, "ms": round((time.perf_counter() - t0) * 1000, 1)})
     return response
+
+
+@app.exception_handler(ModalityLimited)
+async def modality_limited(request: Request, exc: ModalityLimited):
+    return JSONResponse({"detail": {"code": "modality_limited", "message": str(exc)}}, status_code=409)
 
 
 @app.exception_handler(Exception)

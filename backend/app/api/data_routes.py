@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.data import rules_or_404
 from app.db import get_db
-from app.ingestion import service
+from app.ingestion import independent, service
 from app.lotteries.registry import list_lotteries
 from app.models import Draw, DrawRevision, ImportLog, User
 from app.ops import pipeline
@@ -42,9 +42,12 @@ def integrity(lottery: str, db: Session = Depends(get_db)):
 @router.post("/ingestion/{lottery}/sync")
 def sync(lottery: str, max_fetch: int = Query(50, ge=1, le=500), force: bool = False,
          db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    """Sincroniza pela API interna da CAIXA. Respeita a suspensão após HTTP 403, salvo ``force=true``."""
+    """Sincroniza pela fonte independente. Respeita a suspensão após falhas seguidas, salvo ``force=true``."""
     rules_or_404(lottery)
-    lg = service.sync_caixa(db, lottery, max_fetch=max_fetch, force=force, user_id=admin.id)
+    try:
+        lg = independent.sync_independent(db, lottery, max_fetch=max_fetch, force=force, user_id=admin.id)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from e
     post = pipeline.after_ingest(db, lottery, getattr(lg, "result", None))
     return {"import": service._log_dict(lg), "audit_outcomes_recorded": post["strategy_outcomes"], "post": post}
 
@@ -74,9 +77,12 @@ def providers(lottery: str, db: Session = Depends(get_db)):
 
 @router.post("/ingestion/{lottery}/test-connection")
 def test_connection(lottery: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    """Faz UMA requisição à API interna da CAIXA e devolve o diagnóstico (nada é gravado em draws)."""
+    """Faz UMA requisição à fonte independente e devolve o diagnóstico (nada é gravado em draws)."""
     rules_or_404(lottery)
-    return service.test_connection(db, lottery, user_id=admin.id)
+    try:
+        return independent.test_connection(db, lottery, user_id=admin.id)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from e
 
 
 @router.post("/ingestion/{lottery}/official-file")

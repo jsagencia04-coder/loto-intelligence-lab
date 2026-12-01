@@ -11,7 +11,8 @@ type Gen = {
   mode: string; seed: number; games: number[][]; filtered_universe: number; filtered_fraction: number; warning: string;
   solver: { engine: string; status: string; objective: string; max_overlap: number; wall_time_s: number } | null;
   diversity: { max_overlap: number | null; mean_overlap: number | null };
-  exact: { p_any_prize: Prob; p_at_least: Record<string, Prob>; cost: string; limitations: string };
+  exact: { p_any_prize: Prob; p_at_least: Record<string, Prob>; cost: string; limitations: string } | null;
+  exact_unavailable?: string;
 };
 
 const MODES = [
@@ -23,7 +24,10 @@ const MODES = [
 type Range = [string, string];
 
 export default function Generator() {
-  const { lottery, user } = useLab();
+  const { lottery, rules, user } = useLab();
+  const half = Math.round(rules.ticket_size / 2);
+  const avgSum = Math.round((rules.ticket_size * (rules.universe + 1)) / 2);
+  const cost = (n: number) => (rules.price ? Number(rules.price) * n : null);
   const [mode, setMode] = useState<string>("random");
   const [games, setGames] = useState("10");
   const [budget, setBudget] = useState("");
@@ -90,19 +94,19 @@ export default function Generator() {
             </div>
             {mode !== "random" && (
               <>
-                {([["Ímpares", odd, setOdd, "7", "8"], ["Primos", primes, setPrimes, "4", "6"], ["Soma", sum, setSum, "170", "220"]] as const).map(([l, v, set, a, b]) => (
+                {([["Ímpares", odd, setOdd, String(Math.max(0, half - 1)), String(half + 1)], ["Primos", primes, setPrimes, "", ""], ["Soma", sum, setSum, String(Math.round(avgSum * 0.85)), String(Math.round(avgSum * 1.15))]] as const).map(([l, v, set, a, b]) => (
                   <div key={l} className="grid grid-cols-[90px_1fr_1fr] items-center gap-2 text-xs text-slate-400">
                     {l}
-                    <input className={input} type="number" aria-label={`${l} mínimo`} placeholder={`mín ${a}`} value={v[0]} onChange={(e) => set([e.target.value, v[1]])} />
-                    <input className={input} type="number" aria-label={`${l} máximo`} placeholder={`máx ${b}`} value={v[1]} onChange={(e) => set([v[0], e.target.value])} />
+                    <input className={input} type="number" aria-label={`${l} mínimo`} placeholder={a ? `mín ${a}` : "mín"} value={v[0]} onChange={(e) => set([e.target.value, v[1]])} />
+                    <input className={input} type="number" aria-label={`${l} máximo`} placeholder={b ? `máx ${b}` : "máx"} value={v[1]} onChange={(e) => set([v[0], e.target.value])} />
                   </div>
                 ))}
-                <label className="grid grid-cols-[90px_1fr] items-center gap-2 text-xs text-slate-400">Sequência máx.<input className={input} type="number" min={1} max={15} value={maxCons} onChange={(e) => setMaxCons(e.target.value)} placeholder="ex.: 5" /></label>
+                <label className="grid grid-cols-[90px_1fr] items-center gap-2 text-xs text-slate-400">Sequência máx.<input className={input} type="number" min={1} max={rules.ticket_size} value={maxCons} onChange={(e) => setMaxCons(e.target.value)} placeholder="ex.: 5" /></label>
                 <div>
                   <p className="mb-2 text-xs text-slate-400">Toque: 1× fixa (verde) · 2× exclui (vermelho) · 3× limpa</p>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {Array.from({ length: 25 }, (_, i) => i + 1).map((n) => (
-                      <button key={n} onClick={() => cycle(n)} className={`tnum h-9 rounded-lg text-sm ${include.includes(n) ? "bg-emerald-500 font-semibold text-navy-950" : exclude.includes(n) ? "bg-rose-500/70 text-white line-through" : "border border-white/10 text-slate-300"}`}>
+                  <div className={`grid gap-1.5 ${rules.universe > 31 ? "grid-cols-10" : rules.universe === 31 ? "grid-cols-7" : "grid-cols-5"}`}>
+                    {Array.from({ length: rules.universe }, (_, i) => i + 1).map((n) => (
+                      <button key={n} onClick={() => cycle(n)} className={`tnum rounded-lg ${rules.universe > 31 ? "h-7 text-[11px]" : "h-9 text-sm"} ${include.includes(n) ? "bg-emerald-500 font-semibold text-navy-950" : exclude.includes(n) ? "bg-rose-500/70 text-white line-through" : "border border-white/10 text-slate-300"}`}>
                         {fmt.dz(n)}
                       </button>
                     ))}
@@ -115,14 +119,14 @@ export default function Generator() {
           </div>
         </Card>
         <div className="space-y-5">
-          {!res && <Card><p className="text-sm text-slate-400">Configure e gere uma carteira. O resultado inclui o cálculo exato de cobertura sobre todos os 3.268.760 resultados possíveis.</p></Card>}
+          {!res && <Card><p className="text-sm text-slate-400">Configure e gere uma carteira de {rules.name} ({rules.ticket_size} dezenas por jogo).{rules.enumerable ? ` O resultado inclui o cálculo exato de cobertura sobre todos os ${fmt.int(rules.total_combinations)} resultados possíveis.` : " Para avaliar a carteira, use o simulador Monte Carlo."}</p></Card>}
           {res && (
             <>
               <div role="note" className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100">{res.warning}</div>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <Stat l="Jogos" v={String(res.games.length)} />
-                <Stat l="Custo" v={fmt.brl(res.exact.cost)} />
-                <Stat l="Algum prêmio (≥ 11)" v={fmt.oneIn(res.exact.p_any_prize)} />
+                <Stat l="Custo" v={res.exact ? fmt.brl(res.exact.cost) : cost(res.games.length) != null ? fmt.brl(cost(res.games.length)!) : "—"} />
+                <Stat l="Algum prêmio" v={res.exact ? fmt.oneIn(res.exact.p_any_prize) : "ver simulador"} />
                 <Stat l="Maior sobreposição" v={res.diversity.max_overlap != null ? `${res.diversity.max_overlap} dezenas` : "—"} />
               </div>
               {res.solver && <p className="text-xs text-slate-400">{res.solver.engine} · {res.solver.status} · {res.solver.objective} · {fmt.num(res.solver.wall_time_s, 2)} s</p>}
@@ -131,12 +135,19 @@ export default function Generator() {
                   <li key={i} className="flex items-center gap-3"><span className="tnum w-6 text-xs text-slate-500">{i + 1}</span><span className="flex flex-wrap gap-1">{g.map((n) => <Ball key={n} n={n} small />)}</span></li>
                 ))}</ol>
               </Card>
-              <Card title="Cobertura exata">
-                <ul className="tnum grid gap-2 text-sm sm:grid-cols-2">
-                  {Object.entries(res.exact.p_at_least).map(([k, p]) => <li key={k} className="rounded-lg bg-navy-950/60 p-2">≥ {k} acertos em algum jogo: <strong className="text-white">{fmt.oneIn(p)}</strong></li>)}
-                </ul>
-                <p className="mt-3 text-xs text-slate-400">{res.exact.limitations}</p>
-              </Card>
+              {res.exact ? (
+                <Card title="Cobertura exata">
+                  <ul className="tnum grid gap-2 text-sm sm:grid-cols-2">
+                    {Object.entries(res.exact.p_at_least).map(([k, p]) => <li key={k} className="rounded-lg bg-navy-950/60 p-2">≥ {k} acertos em algum jogo: <strong className="text-white">{fmt.oneIn(p)}</strong></li>)}
+                  </ul>
+                  <p className="mt-3 text-xs text-slate-400">{res.exact.limitations}</p>
+                </Card>
+              ) : (
+                <Card title="Cobertura">
+                  <p className="text-sm text-slate-300">{res.exact_unavailable}</p>
+                  <Link href="/lab/simulador" className="mt-2 inline-block text-sm text-emerald-400 underline">Abrir o simulador</Link>
+                </Card>
+              )}
               <Card title="Pré-registrar na auditoria">
                 {user ? (
                   <div className="flex flex-wrap gap-2">

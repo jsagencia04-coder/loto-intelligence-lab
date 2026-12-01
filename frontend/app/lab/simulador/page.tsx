@@ -19,7 +19,7 @@ type Sim = {
 };
 
 export default function Simulator() {
-  const { lottery } = useLab();
+  const { lottery, rules } = useLab();
   const [source, setSource] = useState<"strategy" | "games">("strategy");
   const [strategy, setStrategy] = useState("random");
   const [nGames, setNGames] = useState("10");
@@ -35,7 +35,7 @@ export default function Simulator() {
     setErr(null);
     const body: Record<string, unknown> = { lottery, simulations: Number(sims), seed: Number(seed) || 0 };
     if (source === "games") {
-      const { games, errors } = parseGames(text);
+      const { games, errors } = parseGames(text, rules.ticket_size, rules.universe, rules.zero_as);
       if (errors.length || !games.length) return setErr(errors.join("; ") || "Informe ao menos um jogo.");
       body.games = games;
     } else {
@@ -69,7 +69,7 @@ export default function Simulator() {
                 </div>
               </>
             ) : (
-              <textarea className={`${input} h-32 font-mono`} placeholder="Um jogo por linha" value={text} onChange={(e) => setText(e.target.value)} aria-label="Jogos" />
+              <textarea className={`${input} h-32 font-mono`} placeholder={`Um jogo por linha (${rules.ticket_size} dezenas)`} value={text} onChange={(e) => setText(e.target.value)} aria-label="Jogos" />
             )}
             <div className="grid grid-cols-2 gap-2">
               <label className="text-xs text-slate-400">Simulações

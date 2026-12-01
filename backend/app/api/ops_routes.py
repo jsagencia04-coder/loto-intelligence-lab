@@ -106,14 +106,12 @@ class ConnIn(BaseModel):
 @router.post("/{lottery}/test-connection")
 def test_connection(lottery: str, body: ConnIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     rules_or_404(lottery)
-    if body.provider == "caixa":
-        return service.test_connection(db, lottery, user_id=admin.id)
     if body.provider == "independente":
         try:
             return independent.test_connection(db, lottery, user_id=admin.id)
         except RuntimeError as e:
             raise HTTPException(409, str(e)) from e
-    raise HTTPException(422, "provider deve ser 'independente' ou 'caixa'")
+    raise HTTPException(422, "provider deve ser 'independente'")
 
 
 def _bg_history(lottery: str, user_id: int):

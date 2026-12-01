@@ -7,7 +7,7 @@ import { btn, Card, ErrorBox, input, Loading, PageTitle } from "@/components/lab
 import { api, fmt, type Prob } from "@/lib/api";
 
 type Fixed = { available: boolean; rule_version?: string; expected_fixed_prizes?: number; fixed_return_ratio?: number; note?: string; reason?: string };
-type Bet = { picked: number; simple_combinations: number; cost: string; fixed_prizes: Fixed; tiers: { hits: number; label: string; probability: Prob }[]; jackpot: Prob; any_prize: Prob };
+type Bet = { picked: number; formula?: string; simple_combinations: number; cost: string; fixed_prizes: Fixed; tiers: { hits: number; label: string; probability: Prob }[]; jackpot: Prob; any_prize: Prob };
 type Table = { total_combinations: number; price_table: { version: string; price_per_combination: string; valid_from: string; source: string; verified_on: string; notes: string }; bets: Bet[] };
 type Budget = { budget: string; max_simple_bets: number; options: { picked: number; bets: number; cost: string; simple_combinations: number; jackpot_upper_bound: Prob }[]; note: string };
 type Portfolio = { distinct_tickets: number; duplicates_removed: number; p_at_least: Record<string, Prob>; p_any_prize: Prob; expected_prizes_per_tier: Record<string, number>; jackpot_coverage: Prob; cost: string; method: string; limitations: string };
@@ -42,8 +42,8 @@ export default function Probability() {
                 </tbody>
               </table>
             </div>
-            <p className="mt-3 font-mono text-xs text-emerald-300">P(X=k) = C(15,k)·C(10,n−k) / C(25,n)</p>
-            <p className="mt-1 text-xs text-slate-400">* Valor esperado exato considerando apenas os prêmios fixos (11, 12 e 13 acertos) da regra vigente; 14 e 15 acertos dependem do rateio e não estão incluídos.</p>
+            <p className="mt-3 font-mono text-xs text-emerald-300">{t.data.bets[0].formula}</p>
+            <p className="mt-1 text-xs text-slate-400">* Valor esperado exato considerando apenas os prêmios fixos da regra vigente. {t.data.bets[0].fixed_prizes.note || t.data.bets[0].fixed_prizes.reason || ""}</p>
             <p className="mt-2 text-xs text-slate-400">
               Tabela de preços <strong className="text-slate-200">{t.data.price_table.version}</strong> · {fmt.brl(t.data.price_table.price_per_combination)} por combinação · vigência desde {t.data.price_table.valid_from} · verificada em {t.data.price_table.verified_on}. Fonte: {t.data.price_table.source} {t.data.price_table.notes}
             </p>
@@ -58,7 +58,7 @@ export default function Probability() {
               {b.data && (
                 <>
                   <table className="mt-4 w-full text-sm">
-                    <thead className="text-left text-xs text-slate-400"><tr><th className="py-2">Formato</th><th>Apostas</th><th>Custo</th><th>Combinações</th><th>Teto p/ 15</th></tr></thead>
+                    <thead className="text-left text-xs text-slate-400"><tr><th className="py-2">Formato</th><th>Apostas</th><th>Custo</th><th>Combinações</th><th>Teto p/ prêmio máximo</th></tr></thead>
                     <tbody className="tnum">{b.data.options.map((o) => (
                       <tr key={o.picked} className="border-t border-white/5"><td className="py-1.5">{o.picked} dezenas</td><td>{o.bets}</td><td>{fmt.brl(o.cost)}</td><td>{fmt.int(o.simple_combinations)}</td><td>{fmt.oneIn(o.jackpot_upper_bound)}</td></tr>
                     ))}</tbody>
@@ -76,23 +76,32 @@ export default function Probability() {
 }
 
 function PortfolioCheck() {
-  const { lottery } = useLab();
+  const { lottery, rules } = useLab();
   const [text, setText] = useState("");
   const [res, setRes] = useState<Portfolio | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function run() {
-    const { games, errors } = parseGames(text);
+    const { games, errors } = parseGames(text, rules.ticket_size, rules.universe, rules.zero_as);
     if (errors.length || !games.length) return setErr(errors.join("; ") || "Informe ao menos um jogo.");
     setErr(null); setBusy(true);
     try { setRes(await api<Portfolio>("/probability/portfolio", { method: "POST", json: { lottery, games } })); }
     catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
   }
+  if (!rules.enumerable)
+    return (
+      <Card title="Probabilidade de uma carteira">
+        <p className="text-sm text-slate-300">
+          Na {rules.name} existem {fmt.int(rules.total_combinations)} resultados possíveis; enumerar todos não é viável. Avalie a carteira pelo simulador Monte Carlo, que estima as chances com intervalo de confiança.
+        </p>
+        <a href="/lab/simulador" className="mt-3 inline-block text-sm text-emerald-400 underline">Abrir o simulador</a>
+      </Card>
+    );
   return (
     <Card title="Probabilidade exata de uma carteira">
-      <textarea className={`${input} h-28 font-mono`} placeholder={"Um jogo por linha, 15 dezenas:\n01 02 03 04 05 06 07 08 09 10 11 12 13 14 15"} value={text} onChange={(e) => setText(e.target.value)} aria-label="Jogos da carteira" />
-      <button className={`${btn} mt-3`} onClick={run} disabled={busy}>{busy ? "Enumerando 3.268.760 resultados…" : "Calcular"}</button>
+      <textarea className={`${input} h-28 font-mono`} placeholder={`Um jogo por linha, ${rules.ticket_size} dezenas:\n${Array.from({ length: rules.ticket_size }, (_, i) => fmt.dz(i + 1)).join(" ")}`} value={text} onChange={(e) => setText(e.target.value)} aria-label="Jogos da carteira" />
+      <button className={`${btn} mt-3`} onClick={run} disabled={busy}>{busy ? `Enumerando ${fmt.int(rules.total_combinations)} resultados…` : "Calcular"}</button>
       {err && <p role="alert" className="mt-3 text-sm text-rose-300">{err}</p>}
       {res && (
         <div className="mt-4 space-y-2 text-sm">
@@ -123,7 +132,7 @@ function RulesTable() {
             <summary className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 text-sm">
               <strong className="text-white">{v.contest_type_label}</strong>
               <span className="text-slate-400">{v.valid_from} → {v.valid_to ?? "vigente"} · concursos {v.from_contest ?? "?"}–{v.to_contest ?? "…"}</span>
-              <span className="tnum text-slate-300">{fmt.brl(v.price_per_combination)} · 11: {fmt.brl(v.fixed_prizes["11"])} · 12: {fmt.brl(v.fixed_prizes["12"])} · 13: {fmt.brl(v.fixed_prizes["13"])}</span>
+              <span className="tnum text-slate-300">{fmt.brl(v.price_per_combination)}{Object.entries(v.fixed_prizes).map(([k, x]) => ` · ${k}: ${fmt.brl(x)}`).join("")}</span>
             </summary>
             <dl className="mt-3 grid gap-2 text-xs md:grid-cols-2">
               <div><dt className="text-slate-500">Distribuição (faixas variáveis)</dt><dd className="text-slate-300">{Object.entries(v.distribution).map(([k, d]) => `${k}: ${d}`).join(" · ")}</dd></div>

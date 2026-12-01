@@ -4,7 +4,7 @@ import { Badge } from "./ui";
 
 export const STATUS: Record<string, { label: string; tone: "emerald" | "amber" | "rose" | "slate" | "gold"; hint: string }> = {
   oficial_validado: { label: "OFICIAL VALIDADO", tone: "emerald", hint: "Concurso, data e dezenas conferidos com fonte oficial da CAIXA." },
-  independente: { label: "FONTE INDEPENDENTE", tone: "amber", hint: "Obtido de fonte não oficial; permanece assim até a conferência com a CAIXA." },
+  independente: { label: "FONTE INDEPENDENTE", tone: "amber", hint: "Obtido de fonte independente (não oficial) que reproduz os resultados divulgados pela CAIXA." },
   aguardando_validacao: { label: "AGUARDANDO VALIDAÇÃO", tone: "slate", hint: "Origem declarada pelo administrador; ainda não conferido com a CAIXA." },
   divergencia: { label: "DIVERGÊNCIA IDENTIFICADA", tone: "rose", hint: "Fontes informaram valores diferentes; o dado atual não foi sobrescrito." },
   rejeitado: { label: "REJEITADO", tone: "rose", hint: "Reprovado na validação." },

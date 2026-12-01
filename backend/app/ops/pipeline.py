@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.engine.audit import evaluate_pending
 from app.ingestion.service import STATUS_LABELS, STATUS_OFFICIAL
+from app.lotteries.registry import get_rules
 from app.models import Draw, UserGame
 from app.results import conference, notify
 
@@ -18,7 +19,7 @@ log = logging.getLogger("loto.pipeline")
 def _status_phrase(status: str) -> str:
     if status == STATUS_OFFICIAL:
         return "Resultado oficial validado."
-    return f"Origem: {STATUS_LABELS.get(status, status).lower()} (não oficial); conferência preliminar até a validação com a CAIXA."
+    return f"Origem: {STATUS_LABELS.get(status, status).lower()} (não oficial); confira também no canal oficial da CAIXA."
 
 
 def after_ingest(db: Session, lottery: str, result: dict | None, history: bool = False, notify_users: bool = True) -> dict:
@@ -50,19 +51,23 @@ def after_ingest(db: Session, lottery: str, result: dict | None, history: bool =
         top = db.scalar(select(func.max(Draw.contest)).where(Draw.lottery == lottery)) or 0
         recent = [c for c in inserted if c > top - get_settings().notify_recent_contests] if not history else []
         users = notify.audience(db)
+        if lottery != "lotofacil":  # demais modalidades: só quem tem registros nelas (evita avisos em excesso)
+            players = set(db.scalars(select(UserGame.owner_id).where(UserGame.lottery == lottery)))
+            users = [u for u in users if u in players] + [u for u in notify.audience(db, admins_only=True) if u not in players]
+        name = get_rules(lottery).name
         for c in recent:
             d = draws[c]
             mine = conf["per_user"]
             for uid in users:
                 s = mine.get(uid, {}).get(c)
                 body = f"Dezenas: {' '.join(f'{x:02d}' for x in sorted(d.numbers))}. {_status_phrase(d.validation_status)}"
-                n += notify.notify(db, [uid], "novo_resultado", f"Concurso {c} disponível", body, f"novo:{lottery}:{c}",
+                n += notify.notify(db, [uid], "novo_resultado", f"{name} — concurso {c} disponível", body, f"novo:{lottery}:{c}",
                                    link=f"/lab/resultados?concurso={c}", lottery=lottery, contest=c,
                                    data={"status": d.validation_status})
                 if s:
                     dist = ", ".join(f"{k} acertos: {v}" for k, v in s["distribution"].items())
                     pre = " (preliminar)" if s["preliminary"] else ""
-                    n += notify.notify(db, [uid], "conferencia", f"Concurso {c}: conferência dos seus registros concluída{pre}",
+                    n += notify.notify(db, [uid], "conferencia", f"{name} — concurso {c}: conferência dos seus registros concluída{pre}",
                                        f"{s['records']} registro(s) conferido(s). Melhor resultado: {s['best']} acertos. {dist}.",
                                        f"conf:{lottery}:{c}:{d.validation_status}", link=f"/lab/meus-jogos?concurso={c}",
                                        lottery=lottery, contest=c, data=s)

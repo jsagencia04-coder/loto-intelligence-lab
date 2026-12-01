@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Logo } from "@/components/Logo";
 import { api } from "@/lib/api";
-import { LOTTERIES } from "@/lib/site";
 import { Bell } from "./Bell";
 import { LabProvider, useLab } from "./context";
 
@@ -57,7 +56,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function TopBar({ onMenu }: { onMenu: () => void }) {
-  const { lottery, setLottery, last, setLast, user, refreshUser } = useLab();
+  const { lottery, setLottery, lotteries, last, setLast, user, refreshUser } = useLab();
   const router = useRouter();
   return (
     <div className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b border-white/5 bg-ink-950/85 px-4 py-3 backdrop-blur md:px-6">
@@ -67,7 +66,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
       <label className="flex items-center gap-2 text-xs text-slate-400">
         Modalidade
         <select value={lottery} onChange={(e) => setLottery(e.target.value)} className="rounded-lg border border-white/10 bg-navy-950 px-2 py-1.5 text-sm text-white">
-          {LOTTERIES.map((l) => <option key={l.slug} value={l.slug} disabled={!l.available}>{l.name}{l.available ? "" : " — aguardando validação"}</option>)}
+          {lotteries.map((l) => <option key={l.slug} value={l.slug}>{l.name}</option>)}
         </select>
       </label>
       <label className="flex items-center gap-2 text-xs text-slate-400">

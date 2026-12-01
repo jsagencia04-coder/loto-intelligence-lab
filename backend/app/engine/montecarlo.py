@@ -24,29 +24,49 @@ def _evaluate(rules: LotteryRules, ticket_masks: np.ndarray, draw_masks: np.ndar
     return np.bitwise_count(draw_masks[:, None] & ticket_masks[None, :]).astype(np.uint8)
 
 
+def _hits(rules: LotteryRules, tickets: list[list[int]], draws: np.ndarray, tmask=None, tind=None) -> np.ndarray:
+    """Matriz (sorteios, jogos) de acertos, para qualquer universo."""
+    if tmask is not None:
+        return _evaluate(rules, tmask, draws_to_masks(draws))
+    X = np.zeros((draws.shape[0], rules.universe), dtype=np.float32)
+    np.put_along_axis(X, draws.astype(np.int64) - 1, 1.0, axis=1)
+    return (X @ tind).astype(np.uint8)
+
+
 def simulate(rules: LotteryRules, tickets: list[list[int]], simulations: int, seed: int = 0,
              compare_random: int = 20, batch: int = 100_000) -> dict:
     if not 1 <= simulations <= MAX_SIMULATIONS:
         raise ValueError(f"Simulações entre 1 e {MAX_SIMULATIONS:,}")
+    for t in tickets:
+        if len(set(t)) != rules.ticket_size or any(not 1 <= int(v) <= rules.universe for v in t):
+            raise ValueError(f"Cada jogo deve ter {rules.ticket_size} dezenas distintas entre 1 e {rules.universe}")
     rng = np.random.default_rng(seed)
-    tmask = np.array([to_mask(t) for t in tickets], dtype=np.uint32)
+    use_masks = rules.universe <= 32
+    tmask = np.array([to_mask(t) for t in tickets], dtype=np.uint32) if use_masks else None
+    tind = None
+    if not use_masks:
+        tind = np.zeros((rules.universe, len(tickets)), dtype=np.float32)
+        for j, t in enumerate(tickets):
+            tind[np.asarray(t, dtype=np.int64) - 1, j] = 1.0
+        batch = min(batch, 20_000)
     tiers = sorted((t.hits for t in rules.prize_tiers), reverse=True)
-    min_h = rules.min_prize_hits
+    prize_hits = np.array(sorted(rules.prize_hits))
     best_hist = np.zeros(rules.drawn + 1, dtype=np.int64)
     prizes_per_draw = []
     tier_totals = {k: 0 for k in tiers}
-    done = 0
+    done = any_prize = 0
     while done < simulations:
         b = min(batch, simulations - done)
-        dm = draws_to_masks(simulate_draws(rules, b, rng))
-        H = _evaluate(rules, tmask, dm)
+        H = _hits(rules, tickets, simulate_draws(rules, b, rng), tmask, tind)
         best_hist += np.bincount(H.max(axis=1), minlength=rules.drawn + 1)
         for k in tiers:
             tier_totals[k] += int((H == k).sum())
-        prizes_per_draw.append((H >= min_h).sum(axis=1))
+        won = np.isin(H, prize_hits)
+        prizes_per_draw.append(won.sum(axis=1))
+        any_prize += int(won.any(axis=1).sum())
         done += b
     ppd = np.concatenate(prizes_per_draw)
-    k_any = int(best_hist[min_h:].sum())
+    k_any = any_prize
     cost = rules.current_price().price_per_combination * len(tickets)
     out = {
         "simulated": True,
@@ -61,10 +81,10 @@ def simulate(rules: LotteryRules, tickets: list[list[int]], simulations: int, se
                              "p95": float(np.quantile(ppd, 0.95)), "max": int(ppd.max())},
         "note": "Resultados simulados com sorteios uniformes; não são resultados oficiais.",
     }
-    if len(tickets) <= 200:
+    if len(tickets) <= 200 and rules.enumerable and rules.ticket_size == rules.drawn:
         ex = portfolio_exact(rules, tickets)
         out["exact_reference"] = {"p_any_prize": ex["p_any_prize"], "expected_prizes_per_tier": ex["expected_prizes_per_tier"]}
-    if compare_random:
+    if compare_random and rules.enumerable and rules.ticket_size == rules.drawn:
         rr = np.random.default_rng(seed + 1)
         vals = []
         for _ in range(compare_random):

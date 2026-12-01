@@ -101,10 +101,43 @@ class LotteryRules:
     special_contests: dict[int, str] = field(default_factory=dict)  # concurso -> contest_type
     validated: bool = False
     rules_source: str = ""
+    # "combinatorial": aposta de n >= drawn dezenas = C(n, drawn) combinações simples (Lotofácil, Mega...)
+    # "fixed": aposta única com exatamente min_pick dezenas; acertos = |marcadas ∩ sorteadas| (Lotomania, Timemania)
+    bet_model: str = "combinatorial"
+    final_zero_special: bool = False  # concursos de final zero com regra própria (Lotofácil)
+    zero_as: int | None = None  # Lotomania: a dezena "00" é tratada como 100
+    extra_kind: str | None = None  # "time" (Timemania), "mes" (Dia de Sorte), "segundo_sorteio" (Dupla Sena)
+    draw_days: str = ""
 
     @property
     def total_combinations(self) -> int:
         return comb(self.universe, self.drawn)
+
+    @property
+    def ticket_size(self) -> int:
+        """Dezenas de uma aposta simples (unidade de preço)."""
+        return self.drawn if self.bet_model == "combinatorial" else self.min_pick
+
+    @property
+    def enumerable(self) -> bool:
+        """Universo de resultados enumerável em bitmask uint32 (laboratório avançado exato)."""
+        return self.universe <= 32 and comb(self.universe, self.drawn) <= 5_000_000
+
+    @property
+    def prize_hits(self) -> set[int]:
+        return {t.hits for t in self.prize_tiers}
+
+    def public_dict(self) -> dict:
+        try:
+            price = str(self.current_price().price_per_combination)
+        except NoRuleInForce:
+            price = None
+        return {"slug": self.slug, "name": self.name, "validated": self.validated, "universe": self.universe,
+                "drawn": self.drawn, "min_pick": self.min_pick, "max_pick": self.max_pick, "ticket_size": self.ticket_size,
+                "bet_model": self.bet_model, "enumerable": self.enumerable, "zero_as": self.zero_as,
+                "extra_kind": self.extra_kind, "price": price, "draw_days": self.draw_days,
+                "total_combinations": self.total_combinations,
+                "prize_tiers": [{"hits": t.hits, "label": t.label} for t in self.prize_tiers]}
 
     @property
     def min_prize_hits(self) -> int:
@@ -113,7 +146,7 @@ class LotteryRules:
     def contest_type(self, contest: int) -> str:
         if contest in self.special_contests:
             return self.special_contests[contest]
-        return "final_zero" if contest % 10 == 0 else "regular"
+        return "final_zero" if self.final_zero_special and contest % 10 == 0 else "regular"
 
     def rule_for(self, contest: int | None = None, on: date | None = None, contest_type: str | None = None) -> RuleVersion:
         """Regra vigente para um concurso/data. Sem retroatividade."""
@@ -132,9 +165,13 @@ class LotteryRules:
         return self.rule_for(on=on or date.today(), contest_type="regular")
 
     def bet_cost(self, picked: int, on: date | None = None) -> Decimal:
-        """Custo de uma aposta com ``picked`` dezenas marcadas: C(picked, drawn) × preço."""
+        """Custo de uma aposta com ``picked`` dezenas marcadas: C(picked, drawn) × preço (ou preço único)."""
         if not self.min_pick <= picked <= self.max_pick:
+            if self.min_pick == self.max_pick:
+                raise ValueError(f"{self.name}: a aposta tem exatamente {self.min_pick} dezenas")
             raise ValueError(f"{self.name}: marcar entre {self.min_pick} e {self.max_pick} dezenas")
+        if self.bet_model == "fixed":
+            return self.current_price(on).price_per_combination
         return self.current_price(on).price_per_combination * comb(picked, self.drawn)
 
 
@@ -219,21 +256,97 @@ LOTOFACIL = LotteryRules(
     # (anterior) não está cadastrada: seu número e regras ainda não foram validados.
     special_contests={3780: "independencia"},
     validated=True,
+    final_zero_special=True,
+
     rules_source="25 dezenas, 15 sorteadas, apostas de 15 a 20, prêmios de 11 a 15 acertos.",
 )
 
-# Modalidades previstas na arquitetura. Sem validação documental -> bloqueadas.
+_SRC_JUL2025 = (
+    "Reajuste anunciado pela CAIXA em 03/07/2025 e reproduzido pela Agência Brasil, Diário do Nordeste e outros "
+    "veículos: Mega-Sena R$ 6,00 (concurso 2887), Quina R$ 3,00 (concurso 6770), Dupla Sena R$ 3,00 (concurso 2832). "
+    "Lotomania (R$ 3,00), Timemania (R$ 3,50) e Dia de Sorte (R$ 2,50) sem reajuste em 2025. "
+    "Confirmar no Manual de Produtos das Loterias CAIXA (v23, out/2026)."
+)
+_SRC_FIXED_TM = ("Prêmios fixos da Timemania (3 acertos R$ 3,50; 4 acertos R$ 10,50; Time do Coração R$ 8,50) e do "
+                 "Dia de Sorte (4 acertos R$ 5,00; Mês de Sorte R$ 2,50) conferidos em rateios divulgados de 2024–2025.")
+
+
+def _rv(lottery: str, version: str, price: str, from_contest: int | None, valid_from: date, fixed: dict | None = None,
+        distribution: dict | None = None, rollover: str = "Sem acertador da faixa principal, o prêmio acumula.",
+        source: str = _SRC_JUL2025, notes: str = "") -> RuleVersion:
+    return RuleVersion(version=version, lottery=lottery, contest_type="regular", valid_from=valid_from, valid_to=None,
+                       from_contest=from_contest, to_contest=None, price_per_combination=_D(price),
+                       fixed_prizes={k: _D(v) for k, v in (fixed or {}).items()}, distribution=distribution or {},
+                       rollover=rollover, source=source, consulted_on=date(2026, 12, 1),
+                       confidence="imprensa_reproduzindo_caixa", notes=notes)
+
+
+def _tiers(*hits: int, labels: dict | None = None) -> tuple[PrizeTier, ...]:
+    return tuple(PrizeTier(h, (labels or {}).get(h, f"{h} acertos")) for h in hits)
+
+
+MEGASENA = LotteryRules(
+    slug="megasena", name="Mega-Sena", universe=60, drawn=6, min_pick=6, max_pick=20,
+    prize_tiers=_tiers(6, 5, 4, labels={6: "Sena (6 acertos)", 5: "Quina (5 acertos)", 4: "Quadra (4 acertos)"}),
+    rule_versions=(_rv("megasena", "megasena-regular-2025-07-10", "6.00", 2887, date(2025, 7, 10),
+                       distribution={"6": "35% do prêmio bruto", "5": "19%", "4": "19%",
+                                     "acumulo": "22% para concursos de final 0 ou 5; 5% para a Mega da Virada"}),),
+    validated=True,
+    rules_source="60 dezenas, 6 sorteadas, apostas de 6 a 20, prêmios de 4 a 6 acertos (todas as faixas por rateio).",
+)
+QUINA = LotteryRules(
+    slug="quina", name="Quina", universe=80, drawn=5, min_pick=5, max_pick=15,
+    prize_tiers=_tiers(5, 4, 3, 2, labels={5: "Quina (5 acertos)", 4: "Quadra (4 acertos)", 3: "Terno (3 acertos)", 2: "Duque (2 acertos)"}),
+    rule_versions=(_rv("quina", "quina-regular-2025-07-09", "3.00", 6770, date(2025, 7, 9)),),
+    validated=True,
+    rules_source="80 dezenas, 5 sorteadas, apostas de 5 a 15, prêmios de 2 a 5 acertos (rateio).",
+)
+DUPLASENA = LotteryRules(
+    slug="duplasena", name="Dupla Sena", universe=50, drawn=6, min_pick=6, max_pick=15,
+    prize_tiers=_tiers(6, 5, 4, 3),
+    rule_versions=(_rv("duplasena", "duplasena-regular-2025-07-09", "3.00", 2832, date(2025, 7, 9)),),
+    validated=True, extra_kind="segundo_sorteio",
+    rules_source="50 dezenas, dois sorteios de 6 dezenas por concurso, apostas de 6 a 15, prêmios de 3 a 6 acertos em cada "
+                 "sorteio. As estatísticas usam o 1º sorteio; o 2º fica registrado e entra na conferência dos jogos.",
+)
+LOTOMANIA = LotteryRules(
+    slug="lotomania", name="Lotomania", universe=100, drawn=20, min_pick=50, max_pick=50,
+    prize_tiers=_tiers(20, 19, 18, 17, 16, 15, 0),
+    rule_versions=(_rv("lotomania", "lotomania-regular-2023", "3.00", None, date(2023, 4, 30),
+                       notes="Preço vigente desde o reajuste de 30/04/2023; sem reajuste em 2025."),),
+    validated=True, bet_model="fixed", zero_as=100,
+    rules_source="100 dezenas (00 a 99; '00' tratado como 100), 20 sorteadas, aposta única de 50 dezenas, "
+                 "prêmios para 15 a 20 acertos e para 0 acertos.",
+)
+TIMEMANIA = LotteryRules(
+    slug="timemania", name="Timemania", universe=80, drawn=7, min_pick=10, max_pick=10,
+    prize_tiers=_tiers(7, 6, 5, 4, 3),
+    rule_versions=(_rv("timemania", "timemania-regular-2023", "3.50", None, date(2023, 5, 3),
+                       fixed={4: "10.50", 3: "3.50"}, source=_SRC_JUL2025 + " " + _SRC_FIXED_TM,
+                       distribution={"7": "50% do valor variável", "6": "20%", "5": "20%",
+                                     "time_do_coracao": "R$ 8,50 (fixo)"},
+                       notes="Preço vigente desde o reajuste de 03/05/2023; sem reajuste em 2025."),),
+    validated=True, bet_model="fixed", extra_kind="time",
+    rules_source="80 dezenas, 7 sorteadas, aposta única de 10 dezenas + Time do Coração; prêmios de 3 a 7 acertos.",
+)
+DIADESORTE = LotteryRules(
+    slug="diadesorte", name="Dia de Sorte", universe=31, drawn=7, min_pick=7, max_pick=15,
+    prize_tiers=_tiers(7, 6, 5, 4),
+    rule_versions=(_rv("diadesorte", "diadesorte-regular-2023", "2.50", None, date(2023, 5, 3),
+                       fixed={4: "5.00"}, source=_SRC_JUL2025 + " " + _SRC_FIXED_TM,
+                       distribution={"mes_de_sorte": "R$ 2,50 (fixo)"},
+                       notes="Preço vigente desde o reajuste de 03/05/2023; sem reajuste em 2025."),),
+    validated=True, extra_kind="mes",
+    rules_source="31 dezenas, 7 sorteadas, apostas de 7 a 15 + Mês de Sorte; prêmios de 4 a 7 acertos.",
+)
+
+# Modalidades com modelo de sorteio próprio, ainda não suportadas.
 _PENDING = {
-    "megasena": "Mega-Sena",
-    "quina": "Quina",
-    "lotomania": "Lotomania",
-    "duplasena": "Dupla Sena",
-    "timemania": "Timemania",
-    "diadesorte": "Dia de Sorte",
     "supersete": "Super Sete",
+    "maismilionaria": "+Milionária",
 }
 
-REGISTRY: dict[str, LotteryRules] = {LOTOFACIL.slug: LOTOFACIL}
+REGISTRY: dict[str, LotteryRules] = {r.slug: r for r in (LOTOFACIL, MEGASENA, QUINA, DUPLASENA, LOTOMANIA, TIMEMANIA, DIADESORTE)}
 
 
 class LotteryNotValidated(Exception):
@@ -251,6 +364,6 @@ def get_rules(slug: str) -> LotteryRules:
 
 
 def list_lotteries() -> list[dict]:
-    out = [{"slug": r.slug, "name": r.name, "validated": r.validated} for r in REGISTRY.values()]
+    out = [r.public_dict() for r in REGISTRY.values()]
     out += [{"slug": s, "name": n, "validated": False} for s, n in _PENDING.items()]
     return out

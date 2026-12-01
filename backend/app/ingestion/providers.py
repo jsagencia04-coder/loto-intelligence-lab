@@ -1,15 +1,15 @@
 """Camada de provedores de resultados, independente da origem.
 
 Provedores:
-- ``CaixaInternalApiProvider``: API interna do portal de loterias da CAIXA.
-  Integração NÃO documentada e NÃO garantida; monitorada, com política de erros.
+- ``IndependentApiProvider``: fonte independente (terceiros), origem automática de todas as
+  modalidades. A integração direta com a API interna da CAIXA foi removida em 12/2026.
 - ``CaixaOfficialFileProvider``: arquivo oficial (XLSX ou CSV) baixado do portal
   "Download de resultados" da CAIXA e enviado por um administrador.
 - ``ExternalProvider``: fornecedor independente opcional, DESABILITADO por padrão.
   Nunca é apresentado como oficial e nunca grava resultados: só registra
   observações para comparação entre fontes.
 
-Política de erros HTTP (API interna):
+Política de erros HTTP (fontes remotas):
   200  -> resposta recebida; segue para validação (nunca é sucesso por si só)
   403  -> acesso negado: sem novas tentativas; a rotina suspende o provedor
   404  -> recurso inexistente: sem novas tentativas
@@ -51,6 +51,7 @@ class DrawIn:
     special: int | None = None  # indicadorConcursoEspecial, quando informado
     prizes: list[dict] | None = None  # [{hits, winners, prize}] quando a fonte informa
     location: str | None = None
+    extra: dict | None = None  # time do coração, mês de sorte, 2º sorteio da Dupla Sena
 
 
 class ValidationError(ValueError):
@@ -83,24 +84,6 @@ def parse_date(s) -> date | None:
         except ValueError:
             pass
     raise ValidationError(f"Data inválida: {s}")
-
-
-def parse_caixa(payload: dict) -> DrawIn:
-    """Converte a resposta JSON da API da CAIXA (campos numero, dataApuracao, listaDezenas)."""
-    if not isinstance(payload, dict):
-        raise ValidationError("Resposta da CAIXA não é um objeto JSON")
-    try:
-        contest = int(payload["numero"])
-        nums = [int(x) for x in payload["listaDezenas"]]
-    except (KeyError, TypeError, ValueError) as e:
-        raise ValidationError(f"Resposta da CAIXA em formato inesperado: {e}") from e
-    tipo = payload.get("tipoJogo")
-    if tipo and str(tipo).upper() not in ("LOTOFACIL", "LOTOFÁCIL"):
-        raise ValidationError(f"Modalidade inesperada na resposta: {tipo}")
-    order = payload.get("dezenasSorteadasOrdemSorteio")
-    special = payload.get("indicadorConcursoEspecial")
-    return DrawIn(contest, parse_date(payload.get("dataApuracao")), nums,
-                  [int(x) for x in order] if order else None, int(special) if special is not None else None)
 
 
 def _sanitize(text: str, limit: int = 300) -> str:
@@ -214,33 +197,6 @@ class HttpPolicyMixin:
                 raise ProviderError("server_error", f"Erro do servidor (HTTP {code}) após {attempt} tentativas", code, diagnostics=diag)
             raise ProviderError("http_error", f"Resposta HTTP inesperada: {code}", code, diagnostics=diag)
 
-
-
-class CaixaInternalApiProvider(HttpPolicyMixin, LotteryDataProvider):
-    name = "caixa_api"
-    kind = "api"
-    official = True
-    description = "API interna do portal de loterias da CAIXA (não documentada, sem garantia de disponibilidade)"
-
-    def __init__(self, lottery: str, client: httpx.Client | None = None, sleep=time.sleep, origin: str = "backend"):
-        s = get_settings()
-        self.lottery = lottery
-        self.base = f"{s.caixa_api_base}/{lottery}"
-        self._setup_http(client, sleep, origin, s.caixa_timeout_s, s.caixa_max_retries, s.caixa_backoff_base_s,
-                         s.caixa_retry_after_max_s)
-
-    # compatibilidade: payload bruto
-    def latest(self) -> dict:
-        return self._get_json(self.base)
-
-    def contest(self, n: int) -> dict:
-        return self._get_json(f"{self.base}/{n}")
-
-    def fetch_latest(self) -> DrawIn:
-        return parse_caixa(self.latest())
-
-    def fetch_contest(self, n: int) -> DrawIn:
-        return parse_caixa(self.contest(n))
 
 
 def _retry_after_seconds(v: str | None) -> float | None:
@@ -412,35 +368,76 @@ def _to_int(v, what: str) -> int:
 # ---------------------------------------------------------------------------
 
 
+_ZERO_AS = {"lotomania": 100}
+
+
 def parse_loteriascaixa(d: dict, lottery_slug: str = "lotofacil") -> DrawIn:
-    """Leiaute de https://loteriascaixa-api.herokuapp.com/api/<loteria>[/<n>|/latest] (verificado em 01/12/2026)."""
+    """Leiaute de https://loteriascaixa-api.herokuapp.com/api/<loteria>[/<n>|/latest] (verificado em 01/12/2026).
+
+    Todas as modalidades usam o mesmo leiaute. Particularidades:
+    - Lotomania: a dezena "00" é tratada como 100 (universo 1..100);
+    - Dupla Sena: ``dezenas`` traz os dois sorteios (12 dezenas); o 1º sorteio fica em ``numbers``
+      e o 2º em ``extra.second_draw``;
+    - Timemania / Dia de Sorte: ``timeCoracao`` / ``mesSorte`` ficam em ``extra``.
+    """
     if not isinstance(d, dict):
         raise ValidationError("Resposta não é um objeto JSON")
-    lot = str(d.get("loteria", "")).lower()
-    if lot and lot != lottery_slug.split("-")[0]:
+    slug = lottery_slug.split("-")[0]
+    lot = str(d.get("loteria", "")).lower().replace("-", "").replace("+", "mais")
+    if lot and lot != slug:
         raise ValidationError(f"Modalidade inesperada na resposta: {lot}")
+    zero = _ZERO_AS.get(slug)
+
+    def num(x) -> int:
+        v = int(x)
+        return zero if (v == 0 and zero) else v
     try:
         contest = int(d["concurso"])
-        nums = [int(x) for x in d["dezenas"]]
+        nums = [num(x) for x in d["dezenas"]]
     except (KeyError, TypeError, ValueError) as e:
         raise ValidationError(f"Campos obrigatórios ausentes ou inválidos: {e}") from e
     order = d.get("dezenasOrdemSorteio")
     try:
-        order = [int(x) for x in order] if order else None
+        order = [num(x) for x in order] if order else None
     except (TypeError, ValueError):
         order = None
+    extra: dict = {}
+    if slug == "duplasena":
+        if len(nums) == 12:
+            nums, second = nums[:6], nums[6:]
+            extra["second_draw"] = sorted(second)
+            if order and len(order) == 12:
+                extra["second_draw_order"] = order[6:]
+                order = order[:6]
+        elif order and len(order) == 12:
+            order = order[:6]
     if order and sorted(order) != sorted(nums):
         raise ValidationError(f"Concurso {contest}: ordem do sorteio não contém as mesmas dezenas")
+    if d.get("timeCoracao"):
+        extra["team"] = str(d["timeCoracao"]).strip()[:80]
+    if d.get("mesSorte"):
+        extra["month"] = str(d["mesSorte"]).strip()[:20]
+    if d.get("trevos"):
+        extra["clovers"] = [str(x) for x in d["trevos"]]
+    for k_src, k_dst in (("acumulou", "accumulated"), ("valorEstimadoProximoConcurso", "next_estimate"),
+                         ("dataProximoConcurso", "next_date"), ("proximoConcurso", "next_contest"),
+                         ("valorAcumuladoProximoConcurso", "next_accumulated")):
+        if d.get(k_src) not in (None, ""):
+            extra[k_dst] = d[k_src]
     prizes = []
-    for p in d.get("premiacoes") or []:
-        m = re.match(r"\s*(\d+)", str(p.get("descricao", "")))
-        if not m:
-            continue
-        prizes.append({"hits": int(m.group(1)), "winners": p.get("ganhadores"),
-                       "prize": float(p["valorPremio"]) if p.get("valorPremio") is not None else None})
+    for i, p in enumerate(d.get("premiacoes") or []):
+        desc = str(p.get("descricao", ""))
+        m = re.match(r"\s*(\d+)", desc)
+        item = {"hits": int(m.group(1)) if m else None, "label": desc[:60], "winners": p.get("ganhadores"),
+                "prize": float(p["valorPremio"]) if p.get("valorPremio") is not None else None}
+        if slug == "duplasena":
+            item["draw"] = 1 if i < 4 else 2
+        if item["hits"] is None:
+            item["special"] = True
+        prizes.append(item)
     return DrawIn(contest, parse_date(d.get("data")), nums, draw_order=order, prizes=prizes or None,
                   location=(str(d.get("local"))[:160] if d.get("local") else None),
-                  special=1 if d.get("concursoEspecial") else None)
+                  special=1 if d.get("concursoEspecial") else None, extra=extra or None)
 
 
 class IndependentApiProvider(HttpPolicyMixin, LotteryDataProvider):
@@ -463,7 +460,7 @@ class IndependentApiProvider(HttpPolicyMixin, LotteryDataProvider):
         self.base = f"{(base or s.independent_api_base).rstrip('/')}/{lottery.split('-')[0]}"
         self.description = f"Fonte independente '{name}' (não oficial)"
         self._setup_http(client, sleep, origin, s.independent_timeout_s, s.independent_max_retries,
-                         s.independent_backoff_base_s, s.caixa_retry_after_max_s)
+                         s.independent_backoff_base_s, s.source_retry_after_max_s)
 
     def fetch_latest(self) -> DrawIn:
         return parse_loteriascaixa(self._get_json(f"{self.base}/latest"), self.lottery)

@@ -12,7 +12,7 @@ from math import comb, sqrt
 import numpy as np
 from scipy import stats as sps
 
-from app.engine.features import FEATURES, draws_to_masks, feature_values, rules_feature_dist
+from app.engine.features import FEATURES, draw_feature_values, feature_labels, rules_feature_dist
 from app.lotteries.registry import LotteryRules
 
 ALPHA = 0.05
@@ -138,13 +138,13 @@ def frequency(rules: LotteryRules, draws, contests=None, dates=None) -> dict:
     n_sig = sum(r["significant_after_correction"] for r in rows)
     return _result(
         "Frequência absoluta e relativa por dezena; teste binomial exato por dezena com correção de Benjamini–Hochberg.",
-        "f_i = contagem_i / T;  H0: contagem_i ~ Binomial(T, 15/25);  IC de Wilson 95%",
+        f"f_i = contagem_i / T;  H0: contagem_i ~ Binomial(T, {rules.drawn}/{rules.universe});  IC de Wilson 95%",
         {"draws": T, "numbers": rules.universe},
         _period(contests, dates),
         {"numbers": rows, "significant_count": n_sig},
         DEFAULT_LIMITATIONS,
         (
-            f"{n_sig} de {rules.universe} dezenas desviam do esperado após correção para 25 testes."
+            f"{n_sig} de {rules.universe} dezenas desviam do esperado após correção para {rules.universe} testes."
             if n_sig
             else "Nenhuma dezena desvia significativamente do esperado após correção para múltiplos testes."
         ),
@@ -177,11 +177,11 @@ def gaps(rules: LotteryRules, draws, contests=None, dates=None) -> dict:
         r["p_delay_adj_bh"] = float(a)
     return _result(
         "Intervalos entre aparições consecutivas; atraso atual comparado à distribuição geométrica.",
-        "E[intervalo] = 1/p = 25/15 ≈ 1,667;  P(atraso ≥ a) = (1 − 15/25)^a",
+        f"E[intervalo] = 1/p = {rules.universe}/{rules.drawn} ≈ {rules.universe / rules.drawn:.3f};  P(atraso ≥ a) = (1 − {rules.drawn}/{rules.universe})^a".replace(".", ","),
         {"draws": T},
         _period(contests, dates),
         {"expected_mean_gap": 1 / p0, "numbers": rows},
-        "Um atraso longo não torna a dezena 'devida': a chance no próximo sorteio continua 15/25.",
+        f"Um atraso longo não torna a dezena 'devida': a chance no próximo sorteio continua {rules.drawn}/{rules.universe}.",
         "Atrasos com p ajustado < 0,05 são incomuns no histórico, mas não informam o próximo resultado.",
     )
 
@@ -189,17 +189,17 @@ def gaps(rules: LotteryRules, draws, contests=None, dates=None) -> dict:
 def repeats(rules: LotteryRules, draws, contests=None, dates=None) -> dict:
     """Repetição de dezenas entre concursos consecutivos vs. hipergeométrica exata."""
     draws = validate_draws(rules, draws)
-    masks = draws_to_masks(draws)
-    if masks.size < 2:
+    if draws.shape[0] < 2:
         raise ValueError("São necessários ao menos 2 concursos")
-    r = np.bitwise_count(masks[1:] & masks[:-1]).astype(int)
+    X = indicator(draws, rules.universe)
+    r = (X[1:] & X[:-1]).sum(axis=1).astype(int)
     N, D = rules.universe, rules.drawn
     support = range(max(0, 2 * D - N), D + 1)
     expected = {k: comb(D, k) * comb(N - D, D - k) / comb(N, D) for k in support}
     gof = _gof(r, expected)
     return _result(
         "Contagem de dezenas repetidas do concurso anterior; aderência à hipergeométrica (independência entre concursos).",
-        "P(R = k) = C(15,k)·C(10,15−k)/C(25,15);  E[R] = 15·15/25 = 9",
+        f"P(R = k) = C({D},k)·C({N - D},{D}−k)/C({N},{D});  E[R] = {D}·{D}/{N} = {D * D / N:.2f}".replace(".", ","),
         {"pairs_of_draws": int(r.size)},
         _period(contests, dates),
         {
@@ -274,18 +274,18 @@ def feature_distribution(rules: LotteryRules, draws, feature: str, contests=None
     if feature not in FEATURES:
         raise KeyError(feature)
     draws = validate_draws(rules, draws)
-    vals = feature_values(draws_to_masks(draws), feature, rules.universe)
+    vals = draw_feature_values(draws, feature, rules.universe)
     theo = rules_feature_dist(rules, feature)
     gof = _gof(np.asarray(vals), theo)
     mean_theo = sum(k * p for k, p in theo.items())
     return _result(
-        f"{FEATURES[feature]}: frequências observadas vs. distribuição exata (enumeração de C(25,15)); qui-quadrado de aderência.",
+        f"{feature_labels(rules.universe)[feature]}: frequências observadas vs. distribuição exata sob sorteio uniforme (C({rules.universe},{rules.drawn})); qui-quadrado de aderência.",
         "χ² = Σ (O − E)² / E, bins agrupados para E ≥ 5;  w de Cohen = √(χ²/n)",
         {"draws": int(vals.size)},
         _period(contests, dates),
         {
             "feature": feature,
-            "label": FEATURES[feature],
+            "label": feature_labels(rules.universe)[feature],
             "observed": {int(k): int(v) for k, v in zip(*np.unique(vals, return_counts=True))},
             "theoretical": theo,
             "mean_observed": float(np.mean(vals)) if vals.size else None,
@@ -294,7 +294,7 @@ def feature_distribution(rules: LotteryRules, draws, feature: str, contests=None
         },
         "A distribuição teórica descreve o que é mais comum entre todas as combinações; "
         "filtrar por ela não altera a probabilidade de uma aposta específica.",
-        _gof_text(gof, FEATURES[feature].lower()),
+        _gof_text(gof, feature_labels(rules.universe)[feature].lower()),
     )
 
 
@@ -329,8 +329,8 @@ def pairs_trios(rules: LotteryRules, draws, top: int = 15, contests=None, dates=
         p = sps.binomtest(c, T, p_trio, alternative="greater").pvalue if T else 1.0
         trio_rows.append({"trio": [a, b, d], "count": c, "expected": T * p_trio, "p_bonferroni": float(min(1.0, p * n_trios))})
     return _result(
-        "Coocorrência de pares e trincas; teste binomial com correção (BH para 300 pares, Bonferroni para 2.300 trincas).",
-        "P(par) = (15·14)/(25·24) = 0,35;  P(trinca) = (15·14·13)/(25·24·23) ≈ 0,1978",
+        f"Coocorrência de pares e trincas; teste binomial com correção (BH para {int(pair_counts.size)} pares, Bonferroni para {n_trios} trincas).",
+        f"P(par) = ({D}·{D - 1})/({N}·{N - 1}) = {p_pair:.4f};  P(trinca) = ({D}·{D - 1}·{D - 2})/({N}·{N - 1}·{N - 2}) ≈ {p_trio:.4f}".replace(".", ","),
         {"draws": T, "pairs_tested": int(pair_counts.size), "trios_tested": n_trios},
         _period(contests, dates),
         {"top_pairs": pairs, "top_trios": trio_rows, "p_pair": p_pair, "p_trio": p_trio},
@@ -367,8 +367,8 @@ def uniformity_test(rules: LotteryRules, draws, contests=None, dates=None) -> di
     # V de Cramér adaptado: efeito relativo ao máximo possível
     w = sqrt(stat / (T * D)) if T else 0.0
     return _result(
-        "Teste qui-quadrado de uniformidade das 25 dezenas, corrigido para sorteio sem reposição.",
-        "X² = Σ (O_i − E)²/E;  estatística = X² / c,  c = (1−p)·N/(N−1) = 0,4167;  gl = 24",
+        f"Teste qui-quadrado de uniformidade das {rules.universe} dezenas, corrigido para sorteio sem reposição.",
+        f"X² = Σ (O_i − E)²/E;  estatística = X² / c,  c = (1−p)·N/(N−1) = {c:.4f};  gl = {df}".replace(".", ","),
         {"draws": T, "numbers_drawn": int(T * D)},
         _period(contests, dates),
         {"raw_chi2": x2, "correction_factor": c, "statistic": stat, "df": df, "p_value": p, "effect_w": w},
@@ -441,7 +441,7 @@ def temporal_stability(rules: LotteryRules, draws, blocks: int = 4, reps: int = 
     p = mc_pvalue(rules, T, stat, obs, reps=reps, seed=seed)
     return _result(
         f"Homogeneidade das frequências entre {blocks} blocos temporais; estatística de contingência com valor-p por simulação Monte Carlo ({reps} réplicas).",
-        "χ² de contingência 25 × blocos; p = (#{χ²_sim ≥ χ²_obs} + 1)/(réplicas + 1)",
+        f"χ² de contingência {rules.universe} × blocos; p = (#{{χ²_sim ≥ χ²_obs}} + 1)/(réplicas + 1)",
         {"draws": T, "blocks": blocks, "block_edges": edges.tolist()},
         _period(contests, dates),
         {"statistic": obs, "p_value": p, "replicates": reps, "seed": seed},
@@ -490,7 +490,7 @@ def anomalies(rules: LotteryRules, draws, contests=None, dates=None) -> dict:
             items.append({"type": "feature", "feature": feat, "p_adj": min(1.0, gof["p_value"] * 4)})
     return _result(
         "Varredura de anomalias: frequência, atraso, sequências e características, todas com correção para múltiplos testes.",
-        "BH por família de 25 testes; Bonferroni ×4 para características",
+        f"BH por família de {rules.universe} testes; Bonferroni ×4 para características",
         {"draws": int(np.asarray(draws).shape[0])},
         _period(contests, dates),
         {"anomalies": items, "count": len(items)},

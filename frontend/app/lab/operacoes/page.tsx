@@ -54,7 +54,7 @@ function Ops() {
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Último concurso disponível na fonte" value={d.latest_available_contest ?? "—"} />
-            <Kpi label="Último concurso oficial validado" value={d.last_official_contest ?? "—"} hint="conferido com a CAIXA" />
+            <Kpi label="Último concurso oficial validado" value={d.last_official_contest ?? "—"} hint="por arquivo oficial (opcional)" />
             <Kpi label="Concursos armazenados" value={fmt.int(d.total_draws)} hint={d.last_contest ? `até o ${d.last_contest}` : undefined} />
             <Kpi label="Faltantes / divergências" value={`${d.missing_count} / ${d.divergences}`} hint={`${d.pending_conflicts} conflito(s) pendente(s)`} />
           </div>
@@ -63,8 +63,7 @@ function Ops() {
           <Card title="Ações">
             <div className="flex flex-wrap gap-2">
               <button className={btn} disabled={!!busy} onClick={act("sync", () => post(`/ops/${lottery}/sync-now`), (r: Run & { total?: number }) => `Sincronização: ${r.status}. ${r.new_contests?.length ? `Novos: ${r.new_contests.join(", ")}` : "Nenhum concurso novo."}`)}>{busy === "sync" ? "Sincronizando…" : "SINCRONIZAR AGORA"}</button>
-              <button className={btnGhost} disabled={!!busy} onClick={act("ti", () => post(`/ops/${lottery}/test-connection`, { provider: "independente" }), (r: { ok: boolean; latest_contest?: number; http_status?: number; message?: string }) => r.ok ? `Fonte independente OK: último concurso ${r.latest_contest}.` : `Fonte independente: HTTP ${r.http_status ?? "—"} ${r.message ?? ""}`)}>TESTAR CONEXÃO (independente)</button>
-              <button className={btnGhost} disabled={!!busy} onClick={act("tc", () => post(`/ops/${lottery}/test-connection`, { provider: "caixa" }), (r: { ok: boolean; http_status?: number; message?: string }) => r.ok ? "API CAIXA respondeu." : `API CAIXA: HTTP ${r.http_status ?? "—"} ${r.message ?? ""}`)}>TESTAR CONEXÃO (CAIXA)</button>
+              <button className={btnGhost} disabled={!!busy} onClick={act("ti", () => post(`/ops/${lottery}/test-connection`, { provider: "independente" }), (r: { ok: boolean; latest_contest?: number; http_status?: number; message?: string }) => r.ok ? `Fonte independente OK: último concurso ${r.latest_contest}.` : `Fonte independente: HTTP ${r.http_status ?? "—"} ${r.message ?? ""}`)}>TESTAR CONEXÃO</button>
               <button className={btnGhost} disabled={!!busy || !!running} onClick={act("hist", () => post(`/ops/${lottery}/import-history`), () => "Importação histórica iniciada (ou retomada do checkpoint).")}>IMPORTAR HISTÓRICO</button>
               <Link className={btnGhost} href="/lab/integridade">IMPORTAR ARQUIVO OFICIAL</Link>
               <button className={btnGhost} disabled={!!busy} onClick={act("val", () => api(`/ingestion/${lottery}/validate-history`), (r: { valid: boolean; total_draws: number; missing_contests_count: number; invalid_draws: number }) => `${r.valid ? "Histórico íntegro" : "Requer atenção"}: ${fmt.int(r.total_draws)} concursos, ${r.missing_contests_count} lacunas, ${r.invalid_draws} inválidos.`)}>VALIDAR INTEGRIDADE</button>

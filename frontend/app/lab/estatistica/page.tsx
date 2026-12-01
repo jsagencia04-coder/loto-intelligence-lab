@@ -1,5 +1,6 @@
 "use client";
 
+import { withBands } from "@/lib/site";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { qs, useApi, useLab } from "@/components/lab/context";
@@ -13,13 +14,14 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
-const FEATURES: Record<string, string> = {
+const BASE_FEATURES: Record<string, string> = {
   odd_count: "Ímpares", prime_count: "Primos", sum: "Soma", max_consecutive: "Maior sequência", consecutive_pairs: "Pares consecutivos",
   range_1: "Faixa 01–05", range_2: "Faixa 06–10", range_3: "Faixa 11–15", range_4: "Faixa 16–20", range_5: "Faixa 21–25",
 };
 
 export default function Stats() {
-  const { lottery, last } = useLab();
+  const { lottery, last, rules } = useLab();
+  const FEATURES = withBands(BASE_FEATURES, rules.universe);
   const [tab, setTab] = useState<Tab>("frequency");
   const [feature, setFeature] = useState("odd_count");
   const lastQ = tab === "stability" ? null : last;

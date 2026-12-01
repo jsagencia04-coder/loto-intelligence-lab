@@ -11,7 +11,15 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.data import rules_or_404
+from app.data import rules_or_404 as _rules_or_404
+from app.engine.probability import require_enumerable
+
+
+def rules_or_404(lottery: str):
+    r = _rules_or_404(lottery)
+    require_enumerable(r, "o Science Lab")
+    return r
+
 from app.db import get_db
 from app.limiter import limiter
 from app.models import ScienceExperiment, ScienceHypothesis, ScienceTask, User

@@ -32,7 +32,7 @@ def load_draws(db: Session, lottery: str, last: int | None = None, min_draws: in
         raise HTTPException(409, {
             "code": "insufficient_data",
             "message": f"A base possui {len(rows)} concursos oficiais; são necessários ao menos {min_draws}. "
-                       "Importe resultados pela sincronização com a CAIXA ou por CSV.",
+                       "A sincronização automática com a fonte de resultados preenche a base em alguns minutos.",
         })
     contests = np.array([r[0] for r in rows])
     dates = [r[1] for r in rows]

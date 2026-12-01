@@ -7,12 +7,13 @@ import { brDate, brl, dt, STATUS, StatusBadge } from "@/components/lab/status";
 import { Badge, Ball, btn, btnGhost, Card, ErrorBox, input, Loading, PageTitle } from "@/components/lab/ui";
 import { fmt } from "@/lib/api";
 
-type Prize = { hits: number; winners: number | null; prize: number | null };
+type Prize = { hits: number | null; label?: string; draw?: number; winners: number | null; prize: number | null };
 type DrawFull = {
   contest: number; date: string | null; numbers: number[]; draw_order: number[] | null; source: string; source_label: string;
   validation_status: string; validation_label: string; official_source: string | null; official_source_label: string | null;
   official_validated_at: string | null; imported_at: string | null; prizes?: Prize[] | null; prizes_source?: string | null;
   prizes_source_label?: string | null; location?: string | null; last_update?: string | null;
+  extra?: { second_draw?: number[]; team?: string; month?: string } | null;
 };
 type List = { total: number; items: DrawFull[]; by_status: Record<string, { count: number; label: string }> };
 const PAGE = 25;
@@ -28,6 +29,15 @@ function DrawDetail({ d, title }: { d: DrawFull; title: string }) {
         <p className="text-xs text-slate-400">Dezenas sorteadas (ordem crescente)</p>
         <div className="mt-1 flex flex-wrap gap-1.5">{d.numbers.map((n) => <Ball key={n} n={n} />)}</div>
       </div>
+      {d.extra?.second_draw && (
+        <div className="mt-3">
+          <p className="text-xs text-slate-400">2º sorteio</p>
+          <div className="mt-1 flex flex-wrap gap-1.5">{d.extra.second_draw.map((n) => <Ball key={n} n={n} />)}</div>
+        </div>
+      )}
+      {(d.extra?.team || d.extra?.month) && (
+        <p className="mt-3 text-sm text-slate-200">{d.extra.team ? `Time do Coração: ${d.extra.team}` : `Mês de Sorte: ${d.extra.month}`}</p>
+      )}
       <div className="mt-3">
         <p className="text-xs text-slate-400">Ordem original do sorteio</p>
         {d.draw_order ? <p className="tnum mt-1 text-sm text-slate-200">{d.draw_order.map(fmt.dz).join(" · ")}</p>
@@ -38,8 +48,8 @@ function DrawDetail({ d, title }: { d: DrawFull; title: string }) {
         {d.prizes?.length ? (
           <table className="tnum mt-1 w-full max-w-md text-sm">
             <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">Faixa</th><th>Ganhadores</th><th>Prêmio por ganhador</th></tr></thead>
-            <tbody>{[...d.prizes].sort((a, b) => b.hits - a.hits).map((p) => (
-              <tr key={p.hits} className="border-t border-white/5"><td className="py-1.5">{p.hits} acertos</td>
+            <tbody>{d.prizes.map((p, i) => (
+              <tr key={i} className="border-t border-white/5"><td className="py-1.5">{p.draw ? `${p.draw}º sorteio · ` : ""}{p.label || `${p.hits} acertos`}</td>
                 <td>{p.winners == null ? "—" : fmt.int(p.winners)}</td><td>{brl(p.prize)}</td></tr>
             ))}</tbody>
           </table>
@@ -47,7 +57,7 @@ function DrawDetail({ d, title }: { d: DrawFull; title: string }) {
       </div>
       <dl className="mt-4 grid gap-2 text-xs text-slate-400 sm:grid-cols-2">
         <div>Fonte original: <span className="text-slate-200">{d.source_label}</span></div>
-        <div>Validação oficial: <span className="text-slate-200">{d.official_source_label ? `${d.official_source_label} em ${dt(d.official_validated_at)}` : "ainda não conferido com a CAIXA"}</span></div>
+        <div>Validação oficial: <span className="text-slate-200">{d.official_source_label ? `${d.official_source_label} em ${dt(d.official_validated_at)}` : "fonte independente (confira no portal da CAIXA)"}</span></div>
         <div>Gravado em: <span className="text-slate-200">{dt(d.imported_at)}</span></div>
         {d.last_update && <div>Última atualização da base: <span className="text-slate-200">{dt(d.last_update)}</span></div>}
       </dl>

@@ -8,12 +8,12 @@ export const SITE = {
 
 export const LOTTERIES = [
   { slug: "lotofacil", name: "Lotofácil", available: true },
-  { slug: "megasena", name: "Mega-Sena", available: false },
-  { slug: "quina", name: "Quina", available: false },
-  { slug: "lotomania", name: "Lotomania", available: false },
-  { slug: "duplasena", name: "Dupla Sena", available: false },
-  { slug: "timemania", name: "Timemania", available: false },
-  { slug: "diadesorte", name: "Dia de Sorte", available: false },
+  { slug: "megasena", name: "Mega-Sena", available: true },
+  { slug: "quina", name: "Quina", available: true },
+  { slug: "lotomania", name: "Lotomania", available: true },
+  { slug: "duplasena", name: "Dupla Sena", available: true },
+  { slug: "timemania", name: "Timemania", available: true },
+  { slug: "diadesorte", name: "Dia de Sorte", available: true },
   { slug: "supersete", name: "Super Sete", available: false },
 ] as const;
 
@@ -32,7 +32,7 @@ export const FAQ = [
   },
   {
     q: "Os resultados são oficiais?",
-    a: "Os concursos exibidos no laboratório são importados da fonte oficial da CAIXA, com registro de fonte e horário de importação. Qualquer conteúdo simulado ou de exemplo é identificado como tal.",
+    a: "Não. Os concursos são importados automaticamente, a cada 30 minutos, de uma fonte independente que reproduz os resultados divulgados pela CAIXA, com registro de fonte e horário de importação. Confira sempre o resultado oficial no portal da CAIXA. Qualquer conteúdo simulado ou de exemplo é identificado como tal.",
   },
   {
     q: "O que é backtesting?",
@@ -63,3 +63,12 @@ export const FAQ = [
     a: "Não. Nenhuma ferramenta garante ganhos em loterias. O objetivo é entender o acaso com transparência matemática. Jogue com responsabilidade e apenas se for maior de 18 anos.",
   },
 ];
+
+/** Faixas range_1..range_5: o universo dividido em 5 blocos iguais (igual ao backend). */
+export function withBands(base: Record<string, string>, universe: number): Record<string, string> {
+  const w = Math.ceil(universe / 5);
+  const out = { ...base };
+  const dz = (n: number) => (n === 100 ? "00" : String(n).padStart(2, "0"));
+  for (let b = 1; b <= 5; b++) out[`range_${b}`] = `Faixa ${dz(w * (b - 1) + 1)}–${dz(Math.min(universe, w * b))}`;
+  return out;
+}

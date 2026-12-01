@@ -5,13 +5,13 @@ import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { qs, useApi, useLab } from "@/components/lab/context";
 import { brl, dt, StatusBadge } from "@/components/lab/status";
-import { Badge, Ball, btn, btnGhost, Card, ErrorBox, input, Loading, PageTitle, RequireUser } from "@/components/lab/ui";
+import { Badge, Ball, btn, btnGhost, Card, ErrorBox, input, Loading, NumberGrid, PageTitle, RequireUser } from "@/components/lab/ui";
 import { api, fmt } from "@/lib/api";
 
 type Check = {
   contest: number; draw_numbers: number[]; draw_status: string; draw_status_label: string; preliminary: boolean; hits: number;
   matched: number[]; unmatched: number[]; combos_by_tier: Record<string, number>; reason: string; checked_at: string;
-  estimate: { kind: string; total: number; complete: boolean; note: string; lines: { hits: number; combinations: number; unit_value: number | null; origin: string; subtotal: number | null }[] } | null;
+  estimate: { kind: string; total: number; complete: boolean; note: string; second_draw?: { numbers: number[]; hits: number; matched: number[] }; lines: { hits: number; combinations: number; unit_value: number | null; origin: string; subtotal: number | null }[] } | null;
 };
 type Game = {
   id: string; reference_contest: number; numbers: number[]; picked: number; created_at: string; record_type: string; record_type_label: string;
@@ -21,14 +21,14 @@ type Resp = { items: Game[]; by_contest: { contest: number; records: number; che
 type Rec = { id: string; version: number; algorithm: string; reference_contest: number; games: number[][]; created_at: string };
 
 function NewGame({ next, onDone }: { next: number; onDone: () => void }) {
-  const { lottery } = useLab();
+  const { lottery, rules } = useLab();
   const [sel, setSel] = useState<number[]>([]);
   const [contest, setContest] = useState("");
   const [type, setType] = useState<"simulacao" | "aposta_informada">("simulacao");
   const [label, setLabel] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const toggle = (n: number) => setSel((s) => (s.includes(n) ? s.filter((x) => x !== n) : s.length < 20 ? [...s, n].sort((a, b) => a - b) : s));
+  const toggle = (n: number) => setSel((s) => (s.includes(n) ? s.filter((x) => x !== n) : s.length < rules.max_pick ? [...s, n].sort((a, b) => a - b) : s));
   const save = async () => {
     setBusy(true); setErr(null);
     try {
@@ -40,13 +40,11 @@ function NewGame({ next, onDone }: { next: number; onDone: () => void }) {
     <Card title="Cadastrar combinação">
       <div className="grid gap-5 lg:grid-cols-2">
         <div>
-          <p className="text-xs text-slate-400">Escolha de 15 a 20 dezenas ({sel.length} marcadas)</p>
-          <div className="mt-2 grid w-max grid-cols-5 gap-1.5">
-            {Array.from({ length: 25 }, (_, i) => i + 1).map((n) => (
-              <button key={n} type="button" onClick={() => toggle(n)} aria-pressed={sel.includes(n)}
-                className={`tnum h-9 w-9 rounded-full text-xs font-semibold ${sel.includes(n) ? "bg-emerald-500 text-navy-950" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>{fmt.dz(n)}</button>
-            ))}
-          </div>
+          <p className="text-xs text-slate-400">
+            {rules.name}: {rules.min_pick === rules.max_pick ? `escolha ${rules.min_pick} dezenas` : `escolha de ${rules.min_pick} a ${rules.max_pick} dezenas`} ({sel.length} marcadas)
+          </p>
+          <NumberGrid universe={rules.universe} selected={sel} onToggle={toggle} />
+          {sel.length > 0 && <button type="button" className="mt-2 text-xs text-slate-400 hover:underline" onClick={() => setSel([])}>Limpar seleção</button>}
         </div>
         <div className="space-y-3">
           <fieldset>
@@ -62,7 +60,7 @@ function NewGame({ next, onDone }: { next: number; onDone: () => void }) {
           <label className="block text-xs text-slate-400">Identificação (opcional)
             <input className={`${input} mt-1`} maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} />
           </label>
-          <button className={btn} disabled={busy || sel.length < 15} onClick={save}>{busy ? "Salvando…" : "Salvar em Meus jogos"}</button>
+          <button className={btn} disabled={busy || sel.length < rules.min_pick} onClick={save}>{busy ? "Salvando…" : "Salvar em Meus jogos"}</button>
           {err && <p role="alert" className="text-sm text-rose-300">{err}</p>}
           <p className="text-xs text-slate-500">Depois de salvo, o registro original (dezenas e concurso) não pode ser alterado.</p>
         </div>
@@ -99,7 +97,9 @@ function FromAudit({ onDone }: { onDone: () => void }) {
 }
 
 function GameRow({ g, onDelete }: { g: Game; onDelete: (id: string) => void }) {
+  const { rules } = useLab();
   const c = g.check;
+  const second = c?.estimate?.second_draw;
   const hit = new Set(c?.matched ?? []);
   const tiers = c ? Object.entries(c.combos_by_tier).filter(([, v]) => v > 0).sort((a, b) => Number(b[0]) - Number(a[0])) : [];
   return (
@@ -114,8 +114,11 @@ function GameRow({ g, onDelete }: { g: Game; onDelete: (id: string) => void }) {
       {c && (
         <div className="mt-3 text-sm text-slate-300">
           <p><strong className="text-white">{c.hits} acertos</strong> em {g.picked} dezenas marcadas · resultado <StatusBadge status={c.draw_status} /></p>
-          {g.picked > 15 && tiers.length > 0 && (
-            <p className="mt-1 text-xs text-slate-400">Combinações de 15 dezenas premiadas por faixa: {tiers.map(([k, v]) => `${k} acertos: ${fmt.int(v)}`).join(" · ")}</p>
+          {rules.bet_model === "combinatorial" && g.picked > rules.drawn && tiers.length > 0 && (
+            <p className="mt-1 text-xs text-slate-400">Combinações de {rules.drawn} dezenas premiadas por faixa: {tiers.map(([k, v]) => `${k} acertos: ${fmt.int(v)}`).join(" · ")}</p>
+          )}
+          {second && (
+            <p className="mt-1 text-xs text-slate-300">2º sorteio ({second.numbers.map(fmt.dz).join(" ")}): <strong className="text-white">{second.hits} acertos</strong></p>
           )}
           {c.estimate && (
             <div className="mt-2 rounded-lg border border-white/10 bg-navy-950/50 p-2 text-xs">
@@ -124,7 +127,7 @@ function GameRow({ g, onDelete }: { g: Game; onDelete: (id: string) => void }) {
               <p className="mt-1 text-slate-500">{c.estimate.note}</p>
             </div>
           )}
-          {c.preliminary && <p className="mt-1 text-xs text-amber-200/80">Resultado de fonte independente: a conferência será refeita automaticamente quando o resultado for validado com a CAIXA.</p>}
+          {c.preliminary && <p className="mt-1 text-xs text-amber-200/80">Resultado de fonte independente (não oficial): confira também o resultado no canal oficial da CAIXA.</p>}
         </div>
       )}
     </li>

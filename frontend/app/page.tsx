@@ -11,10 +11,10 @@ import { ViewTracker } from "@/components/landing/ViewTracker";
 import { FAQ, SITE } from "@/lib/site";
 
 const MODULES = [
-  { tag: "LOTO DATA", color: "text-emerald-300", ring: "from-emerald-500/30", title: "Dados oficiais e rastreáveis",
-    items: ["Histórico completo com fonte e horário", "Conferência automática dos seus jogos", "Notificações a cada novo resultado", "Exportação CSV"] },
+  { tag: "LOTO DATA", color: "text-emerald-300", ring: "from-emerald-500/30", title: "7 loterias, sempre atualizadas",
+    items: ["Lotofácil, Mega-Sena, Quina, Dupla Sena, Lotomania, Timemania e Dia de Sorte", "Atualização automática a cada 30 minutos", "Conferência automática dos seus jogos", "Notificações a cada novo resultado"] },
   { tag: "LOTO MATH", color: "text-sky-300", ring: "from-sky-400/30", title: "Probabilidade exata",
-    items: ["Hipergeométrica com aritmética racional", "Carteiras avaliadas contra 3.268.760 resultados", "Gerador combinatório com filtros", "Simulação Monte Carlo com IC"] },
+    items: ["Hipergeométrica com aritmética racional", "Probabilidades exatas em todas as modalidades", "Gerador combinatório com filtros", "Simulação Monte Carlo com IC"] },
   { tag: "LOTO SCIENCE", color: "text-violet-300", ring: "from-violet-500/30", title: "Hipóteses contra o acaso",
     items: ["DNA estatístico de cada concurso", "Monitor de aleatoriedade com FDR", "Arena de modelos fora da amostra", "Hipóteses pré-registradas e imutáveis"] },
   { tag: "LOTO AI", color: "text-amber-200", ring: "from-amber-400/30", title: "IA que consulta o motor",

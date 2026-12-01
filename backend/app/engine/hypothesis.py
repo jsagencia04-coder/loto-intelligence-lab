@@ -12,7 +12,7 @@ from math import sqrt
 import numpy as np
 from scipy import stats as sps
 
-from app.engine.features import FEATURES, draws_to_masks, feature_values, rules_feature_dist
+from app.engine.features import FEATURES, draw_feature_values, rules_feature_dist
 from app.engine.stats import ALPHA, _gof, simulate_draws, validate_draws, wilson_ci
 from app.lotteries.registry import LotteryRules
 
@@ -49,7 +49,7 @@ def _variable(rules: LotteryRules, spec: HypothesisSpec, draws: np.ndarray) -> n
     if spec.type in ("feature_distribution", "feature_value_rate"):
         if spec.feature not in FEATURES:
             raise ValueError("Característica inválida")
-        return np.asarray(feature_values(draws_to_masks(draws), spec.feature, rules.universe))
+        return np.asarray(draw_feature_values(draws, spec.feature, rules.universe))
     if spec.type == "number_frequency":
         if not spec.number or not 1 <= spec.number <= rules.universe:
             raise ValueError("Dezena inválida")

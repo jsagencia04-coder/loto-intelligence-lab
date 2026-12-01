@@ -65,6 +65,10 @@ def enqueue(db: Session, kind: str, lottery: str, params: dict | None = None, de
 
 
 def enqueue_refresh(db: Session, lottery: str, reason: str = "novo concurso") -> ScienceTask | None:
+    from app.lotteries.registry import get_rules
+
+    if not get_rules(lottery).enumerable:  # Science Lab exige enumeração do universo (uint32)
+        return None
     dv = data_version(db, lottery)
     return enqueue(db, "refresh", lottery, {"reason": reason, "data_version": dv}, dedup_key=f"refresh:{lottery}:{dv}")
 

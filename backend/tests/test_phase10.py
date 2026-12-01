@@ -264,9 +264,10 @@ def test_schedule_intervals_in_sao_paulo():
     utc = lambda *a: datetime(*a, tzinfo=timezone.utc)  # noqa: E731
     assert schedule.interval_minutes(utc(2026, 12, 2, 0, 30), cfg)[0] == 10   # ter 21:30 SP
     assert schedule.interval_minutes(utc(2026, 12, 6, 14, 0), cfg)[0] == 10   # dom 11:00 SP
-    assert schedule.interval_minutes(utc(2026, 12, 1, 18, 0), cfg)[0] == 60   # ter 15:00 SP
-    assert schedule.interval_minutes(utc(2026, 12, 6, 20, 0), cfg)[0] == 60   # dom 17:00 SP
-    assert schedule.interval_minutes(utc(2026, 12, 6, 0, 30), cfg)[0] == 60   # sáb 21:30 SP: sem sorteio (calendário de 19/07/2026)
+    assert schedule.interval_minutes(utc(2026, 12, 1, 18, 0), cfg)[0] == 30   # ter 15:00 SP: padrão de 30 min
+    assert schedule.interval_minutes(utc(2026, 12, 6, 20, 0), cfg)[0] == 30   # dom 17:00 SP
+    assert schedule.interval_minutes(utc(2026, 12, 6, 0, 30), cfg)[0] == 10   # sáb 21:30 SP: há modalidades com sorteio
+    assert schedule.interval_minutes(utc(2026, 12, 2, 7, 0), cfg)[0] == 30    # ter 04:00 SP: nunca mais que 30 min
     assert schedule.interval_minutes(utc(2026, 12, 5, 0, 30), cfg)[0] == 10   # sex 21:30 SP
     sp = {**cfg, "special": [{"date": "2026-12-24", "start": "12:00", "end": "18:00", "every_min": 15}]}
     assert schedule.interval_minutes(utc(2026, 12, 24, 16, 0), sp) == (15, "especial 2026-12-24")
@@ -354,7 +355,7 @@ def test_new_result_notifications_dedup_prefs_and_source_flag(clean):
     cats = sorted(n.category for n in mine)
     assert cats == ["conferencia", "novo_resultado"]
     novo = next(n for n in mine if n.category == "novo_resultado")
-    assert novo.title == "Concurso 11 disponível" and "independente" in novo.body and novo.link.endswith("concurso=11")
+    assert novo.title.endswith("concurso 11 disponível") and "independente" in novo.body and novo.link.endswith("concurso=11")
     conf = next(n for n in mine if n.category == "conferencia")
     assert "preliminar" in conf.title and "15 acertos" in conf.body
     for word in ("aposte", "jogue", "não perca", "compre"):
@@ -381,23 +382,16 @@ def test_circuit_breaker_opens_after_repeated_failures(clean):
 
 # ---------------- 7. worker ----------------
 
-def _caixa_403():
-    resp = httpx.Response(403, headers={"server": "azion webserver"}, text="<title>Azion - Default error page</title>")
-    return P.CaixaInternalApiProvider(LOT, client=httpx.Client(transport=httpx.MockTransport(lambda r: resp)), sleep=lambda s: None)
-
-
 def test_worker_run_once_loads_history_then_incremental(clean):
     src = FakeSource(fixture_draws(30, seed=9), latest=29)
     p, _ = prov(src)
-    out = worker.run_once(LOT, trigger="inicialização", independent_provider=p, caixa_provider=_caixa_403())
+    out = worker.run_once(LOT, trigger="inicialização", independent_provider=p)
     assert out["status"] == "ok" and out["total"] == 29 and out["missing_count"] == 0
     steps = {s["step"]: s for s in out["steps"]}
-    assert steps["historico"]["status"] == "completed" and steps["caixa_api"]["http_status"] == 403
+    assert steps["historico"]["status"] == "completed" and "caixa_api" not in steps
     src.latest = 30
-    out2 = worker.run_once(LOT, trigger="agendada", independent_provider=p, caixa_provider=_caixa_403())
+    out2 = worker.run_once(LOT, trigger="agendada", independent_provider=p)
     assert out2["new_contests"] == [30] and "historico" not in {s["step"] for s in out2["steps"]}
-    # a CAIXA bloqueada ficou suspensa: a 2ª rodada não insistiu
-    assert {s["step"]: s for s in out2["steps"]}["caixa_api"]["status"] == "skipped"
     with worker.SessionLocal() as db:
         runs = state.get(db, f"runs:{LOT}")["items"]
     assert [r["status"] for r in runs[-2:]] == ["ok", "ok"]
@@ -406,11 +400,11 @@ def test_worker_run_once_loads_history_then_incremental(clean):
 def test_worker_lock_pause_and_resume(clean):
     p, _ = prov(FakeSource(fixture_draws(3)))
     with worker.run_lock():
-        assert worker.run_once(LOT, trigger="manual", independent_provider=p, caixa_provider=_caixa_403())["status"] == "ocupado"
+        assert worker.run_once(LOT, trigger="manual", independent_provider=p)["status"] == "ocupado"
     state.merge(clean, "sync_control", paused=True)
     assert worker.run_once(LOT, trigger="agendada", independent_provider=p)["status"] == "pausada"
     state.merge(clean, "sync_control", paused=False)
-    assert worker.run_once(LOT, trigger="agendada", independent_provider=p, caixa_provider=_caixa_403())["status"] == "ok"
+    assert worker.run_once(LOT, trigger="agendada", independent_provider=p)["status"] == "ok"
 
 
 # ---------------- 8. API: resultados, meus jogos, notificações, central ----------------
@@ -495,7 +489,6 @@ def test_ops_endpoints_admin_only(client, clean, db, monkeypatch):
     adm = _login_admin(client, db)
     src = FakeSource(fixture_draws(6, seed=8))
     monkeypatch.setattr(independent, "independent_provider", lambda lot, **kw: prov(src)[0])
-    monkeypatch.setattr(service, "CaixaInternalApiProvider", lambda lot, origin="": _caixa_403())
     tc = adm.post(f"/api/ops/{LOT}/test-connection", json={"provider": "independente"}).json()
     assert tc["ok"] is True and tc["latest_contest"] == 6 and tc["has_draw_order"]
     run = adm.post(f"/api/ops/{LOT}/sync-now", json={}).json()

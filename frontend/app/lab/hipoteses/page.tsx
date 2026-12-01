@@ -1,5 +1,6 @@
 "use client";
 
+import { withBands } from "@/lib/site";
 import { useState } from "react";
 import { useLab } from "@/components/lab/context";
 import { Badge, btn, Card, input, PageTitle, RequireUser } from "@/components/lab/ui";
@@ -8,7 +9,7 @@ import { api, fmt } from "@/lib/api";
 type Step = { step: string; detail: unknown };
 type Res = { classification: string; classification_label: string; reason: string; p_adj: number | null; steps: Step[]; disclaimer: string };
 
-const FEATURES: Record<string, string> = {
+const BASE_FEATURES: Record<string, string> = {
   odd_count: "Quantidade de ímpares", prime_count: "Quantidade de primos", sum: "Soma", max_consecutive: "Maior sequência",
   consecutive_pairs: "Pares consecutivos", range_1: "Faixa 01–05", range_2: "Faixa 06–10", range_3: "Faixa 11–15", range_4: "Faixa 16–20", range_5: "Faixa 21–25",
 };
@@ -24,7 +25,8 @@ export default function Hypotheses() {
 }
 
 function Lab() {
-  const { lottery } = useLab();
+  const { lottery, rules } = useLab();
+  const FEATURES = withBands(BASE_FEATURES, rules.universe);
   const [type, setType] = useState("feature_value_rate");
   const [feature, setFeature] = useState("odd_count");
   const [value, setValue] = useState("8");
@@ -66,7 +68,7 @@ function Lab() {
               <select className={input} value={feature} onChange={(e) => setFeature(e.target.value)}>{Object.entries(FEATURES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
             </label>
           ) : (
-            <label className="block text-xs text-slate-400">Dezena<input className={input} type="number" min={1} max={25} value={number} onChange={(e) => setNumber(e.target.value)} /></label>
+            <label className="block text-xs text-slate-400">Dezena<input className={input} type="number" min={1} max={rules.universe} value={number} onChange={(e) => setNumber(e.target.value)} /></label>
           )}
           {type === "feature_value_rate" && <label className="block text-xs text-slate-400">Valor<input className={input} type="number" value={value} onChange={(e) => setValue(e.target.value)} /></label>}
           <div className="grid grid-cols-2 gap-2">

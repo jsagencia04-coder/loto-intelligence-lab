@@ -15,6 +15,7 @@ import httpx
 import pytest
 from openpyxl import Workbook
 
+from app.ingestion import independent
 from app.ingestion import providers as P
 from app.ingestion import service
 from app.lotteries import registry
@@ -58,14 +59,17 @@ def clean(db):
     return db
 
 
+IND = "independente:loteriascaixa-api"
+
+
 def payload(n, nums, dt="30/11/2026"):
-    return {"numero": n, "dataApuracao": dt, "listaDezenas": [f"{x:02d}" for x in nums], "tipoJogo": "LOTOFACIL",
-            "indicadorConcursoEspecial": 1}
+    return {"loteria": "lotofacil", "concurso": n, "data": dt, "dezenas": [f"{x:02d}" for x in nums],
+            "concursoEspecial": True}
 
 
 def provider(handler, **kw):
     sleeps = []
-    p = P.CaixaInternalApiProvider(LOT, client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=sleeps.append)
+    p = P.IndependentApiProvider(LOT, client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=sleeps.append)
     p.backoff_base = kw.get("backoff", 1.0)
     p.max_retries = kw.get("retries", 3)
     return p, sleeps
@@ -180,7 +184,7 @@ def test_invalid_response_200_html():
 
 def test_invalid_payload_wrong_modality():
     bad = payload(3, ROWS[3][1])
-    bad["tipoJogo"] = "MEGA_SENA"
+    bad["loteria"] = "megasena"
     p, _ = provider(lambda r: httpx.Response(200, json=bad))
     with pytest.raises(P.ValidationError):
         p.fetch_latest()
@@ -192,23 +196,23 @@ def test_sync_403_suspends_and_never_counts_as_success(clean):
     db = clean
     calls = []
     p, _ = provider(lambda r: calls.append(1) or AZION_403)
-    lg = service.sync_caixa(db, LOT, client=p, delay_s=0)
+    lg = independent.sync_independent(db, LOT, provider=p, delay_s=0)
     assert lg.status == "failed" and lg.http_status == 403 and lg.error_kind == "forbidden" and lg.inserted == 0
-    st = service.provider_state(db, LOT, "caixa_api")
+    st = service.provider_state(db, LOT, IND)
     assert st.status == "blocked" and service.is_suspended(st)
     # rotina automática não insiste enquanto suspensa
-    lg2 = service.sync_caixa(db, LOT, client=p, delay_s=0)
+    lg2 = independent.sync_independent(db, LOT, provider=p, delay_s=0)
     assert lg2.status == "skipped" and len(calls) == 1
     # administrador pode forçar
-    service.sync_caixa(db, LOT, client=p, delay_s=0, force=True)
+    independent.sync_independent(db, LOT, provider=p, delay_s=0, force=True)
     assert len(calls) == 2
 
 
 def test_recovery_after_unavailability(clean):
     db = clean
     p403, _ = provider(lambda r: AZION_403)
-    service.sync_caixa(db, LOT, client=p403, delay_s=0)
-    st = service.provider_state(db, LOT, "caixa_api")
+    independent.sync_independent(db, LOT, provider=p403, delay_s=0)
+    st = service.provider_state(db, LOT, IND)
     st.suspended_until = datetime.now(timezone.utc) - timedelta(minutes=1)  # janela de suspensão expirou
     db.commit()
 
@@ -217,20 +221,20 @@ def test_recovery_after_unavailability(clean):
         return httpx.Response(200, json=payload(n, ROWS[n][1], ROWS[n][0]))
 
     pok, _ = provider(ok)
-    lg = service.sync_caixa(db, LOT, client=pok, delay_s=0)
+    lg = independent.sync_independent(db, LOT, provider=pok, delay_s=0)
     assert lg.status == "success" and lg.inserted == 3
-    st = service.provider_state(db, LOT, "caixa_api")
+    st = service.provider_state(db, LOT, IND)
     assert st.status == "ok" and st.consecutive_failures == 0 and not service.is_suspended(st)
 
 
 def test_test_connection_records_diagnostics_without_writing(clean):
     db = clean
     p, _ = provider(lambda r: AZION_403)
-    out = service.test_connection(db, LOT, client=p)
+    out = independent.test_connection(db, LOT, provider=p)
     assert out["ok"] is False and out["http_status"] == 403 and out["diagnostics"]["server"] == "azion webserver"
     assert db.query(Draw).filter_by(lottery=LOT).count() == 0
     p2, _ = provider(lambda r: httpx.Response(200, json=payload(3, ROWS[3][1])))
-    assert service.test_connection(db, LOT, client=p2)["ok"] is True
+    assert independent.test_connection(db, LOT, provider=p2)["ok"] is True
     assert db.query(Draw).filter_by(lottery=LOT).count() == 0
 
 
@@ -310,14 +314,14 @@ def test_divergent_source_creates_conflict_and_never_overwrites(clean):
     service.import_official_file(db, LOT, official_xlsx(ROWS), "a.xlsx", None, dry_run=False)
     other = list(range(11, 26))
     p, _ = provider(lambda r: httpx.Response(200, json=payload(3, other, ROWS[3][0])))
-    lg = service.sync_caixa(db, LOT, client=p, delay_s=0)
+    lg = independent.sync_independent(db, LOT, provider=p, delay_s=0)
     assert lg.conflicts == 1 and lg.inserted == 0
     d = db.query(Draw).filter_by(lottery=LOT, contest=3).one()
     assert d.numbers == ROWS[3][1] and d.source == "caixa_arquivo_oficial"  # não sobrescrito
     rev = db.query(DrawRevision).filter_by(draw_id=d.id, status="pending").one()
-    assert rev.new_numbers == other and rev.source == "caixa_api"
+    assert rev.new_numbers == other and rev.source == IND
     div = service.divergences(db, LOT)
-    assert div and div[0]["contest"] == 3 and div[0]["observed_by"] == "caixa_api"
+    assert div and div[0]["contest"] == 3 and div[0]["observed_by"] == IND
     h = service.validate_history(db, LOT)
     assert h["valid"] is False and h["cross_source_divergences"] == 1 and h["pending_conflicts"] == 1
 
@@ -361,8 +365,7 @@ def test_api_endpoints_admin_only_and_flow(client, db, clean, monkeypatch):
     assert u.post(f"/api/ingestion/{LOT}/test-connection").status_code == 403
     assert u.post(f"/api/ingestion/{LOT}/official-file", files={"file": ("a.xlsx", b"x")}).status_code == 403
     a = _login_admin(client, db)
-    monkeypatch.setattr(service, "CaixaInternalApiProvider",
-                        lambda lot, origin="": provider(lambda r: AZION_403)[0])
+    monkeypatch.setattr(independent, "independent_provider", lambda lot, **kw: provider(lambda r: AZION_403)[0])
     tc = a.post(f"/api/ingestion/{LOT}/test-connection").json()
     assert tc["ok"] is False and tc["http_status"] == 403
     content = official_xlsx(ROWS)
@@ -373,7 +376,7 @@ def test_api_endpoints_admin_only_and_flow(client, db, clean, monkeypatch):
     assert done["import"]["user_id"] is not None
     provs = TestClient(client.app).get(f"/api/ingestion/{LOT}/providers").json()
     names = {p["name"]: p for p in provs}
-    assert names["caixa_api"]["status"] == "blocked" and names["caixa_arquivo_oficial"]["status"] == "ok"
+    assert names[IND]["status"] == "blocked" and names["caixa_arquivo_oficial"]["status"] == "ok"
     assert any(p["kind"] == "external" and p["official"] is False for p in provs)
     integ = TestClient(client.app).get(f"/api/integrity/{LOT}").json()
     assert integ["total_draws"] == 3 and integ["by_source"] == {"caixa_arquivo_oficial": 3} and integ["import_history"]

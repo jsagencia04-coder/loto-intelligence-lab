@@ -59,7 +59,8 @@ def test_02_empty_database_never_invents(client):
 
 
 def test_03_pending_lottery_blocked(client):
-    assert client.get("/api/probability/megasena/bet?picked=6").status_code == 409
+    assert client.get("/api/probability/supersete/bet?picked=7").status_code == 409
+    assert client.get("/api/probability/megasena/bet?picked=6").status_code == 200
 
 
 def test_04_auth_required(client):
@@ -68,26 +69,30 @@ def test_04_auth_required(client):
     assert u.post("/api/ingestion/lotofacil/sync").status_code == 403
 
 
-def test_05_caixa_unavailable_is_logged(client, db, monkeypatch):
-    from app.ingestion import service
+def test_05_source_unavailable_is_logged(client, db, monkeypatch):
+    from app.ingestion import independent
 
     def boom(request):
         raise httpx.ConnectError("sem rota")
 
-    monkeypatch.setattr(service, "CaixaInternalApiProvider", lambda lot, origin="": _mock_client(lot, boom))
+    monkeypatch.setattr(independent, "independent_provider", lambda lot, **kw: _mock_client(lot, boom))
     a = _login_admin(client, db)
     r = a.post("/api/ingestion/lotofacil/sync").json()
     assert r["import"]["status"] == "failed"
-    assert "CSV" in r["import"]["message"]
+    assert r["import"]["message"]
     assert client.get("/api/integrity/lotofacil").json()["total_draws"] == 0
 
 
-from app.ingestion.providers import CaixaInternalApiProvider as _RealCaixa  # noqa: E402
+from app.ingestion.providers import IndependentApiProvider as _RealSource  # noqa: E402
 
 
 def _mock_client(lot, handler):
-    c = _RealCaixa(lot, client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None)
+    c = _RealSource(lot, client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None)
     return c
+
+
+def _ind(n, date, nums, lot="lotofacil"):
+    return {"loteria": lot, "concurso": n, "data": date, "dezenas": [f"{x:02d}" for x in nums]}
 
 
 def test_06_csv_strict_rejects_invalid(client, db):
@@ -108,22 +113,22 @@ def test_07_csv_import_and_duplicates(client, db):
     assert integ["total_draws"] == N_FIXTURE and integ["missing_count"] == 0 and integ["status"] == "ok"
 
 
-def test_08_caixa_sync_and_conflict(client, db, monkeypatch):
-    from app.ingestion import service
+def test_08_source_sync_and_conflict(client, db, monkeypatch):
+    from app.ingestion import independent
 
     nxt = N_FIXTURE + 1
-    latest = {"numero": nxt, "dataApuracao": "01/06/2016", "listaDezenas": [f"{x:02d}" for x in range(1, 16)]}
+    latest = _ind(nxt, "01/06/2016", range(1, 16))
 
     def ok(request):
         return httpx.Response(200, json=latest)
 
-    monkeypatch.setattr(service, "CaixaInternalApiProvider", lambda lot, origin="": _mock_client(lot, ok))
+    monkeypatch.setattr(independent, "independent_provider", lambda lot, **kw: _mock_client(lot, ok))
     a = _login_admin(client, db)
     r = a.post("/api/ingestion/lotofacil/sync").json()
     assert r["import"]["status"] == "success" and r["import"]["inserted"] == 1
 
     # Fonte devolve dezenas diferentes para o mesmo concurso -> conflito, sem sobrescrever
-    latest["listaDezenas"] = [f"{x:02d}" for x in range(11, 26)]
+    latest["dezenas"] = [f"{x:02d}" for x in range(11, 26)]
     r = a.post("/api/ingestion/lotofacil/sync").json()
     assert r["import"]["conflicts"] == 1
     d = client.get("/api/draws/lotofacil?limit=1").json()["items"][0]
@@ -137,7 +142,7 @@ def test_09_stats_endpoints(client):
     ov = client.get("/api/stats/lotofacil/overview").json()
     # CSV manual não é fonte oficial: a visão geral não pode rotular a base como "dados oficiais"
     assert ov["official_data"] is False and ov["draws"] == N_FIXTURE + 1
-    assert ov["data_status"]["aguardando_validacao"]["count"] == N_FIXTURE and ov["data_status"]["oficial_validado"]["count"] == 1
+    assert ov["data_status"]["aguardando_validacao"]["count"] == N_FIXTURE and ov["data_status"]["independente"]["count"] == 1
     for a in ("frequency", "gaps", "repeats", "uniformity", "runs", "windows", "anomalies"):
         r = client.get(f"/api/stats/lotofacil/{a}?last=100")
         assert r.status_code == 200, a
@@ -190,10 +195,10 @@ def test_12_audit_immutable_and_segregated(client, db):
 
 
 def test_13_outcome_recorded_after_draw(client, db, monkeypatch):
-    from app.ingestion import service
+    from app.ingestion import independent
 
-    latest = {"numero": N_FIXTURE + 2, "dataApuracao": "03/06/2016", "listaDezenas": [f"{x:02d}" for x in range(1, 16)]}
-    monkeypatch.setattr(service, "CaixaInternalApiProvider", lambda lot, origin="": _mock_client(lot, lambda req: httpx.Response(200, json=latest)))
+    latest = _ind(N_FIXTURE + 2, "03/06/2016", range(1, 16))
+    monkeypatch.setattr(independent, "independent_provider", lambda lot, **kw: _mock_client(lot, lambda req: httpx.Response(200, json=latest)))
     adm = _login_admin(client, db)
     r = adm.post("/api/ingestion/lotofacil/sync").json()
     assert r["audit_outcomes_recorded"] >= 2

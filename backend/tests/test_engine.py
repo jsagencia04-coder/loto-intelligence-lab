@@ -81,7 +81,7 @@ def test_invalid_ticket():
 
 def test_pending_lottery_blocked():
     with pytest.raises(LotteryNotValidated):
-        get_rules("megasena")
+        get_rules("supersete")
 
 
 # ---------------- características ----------------

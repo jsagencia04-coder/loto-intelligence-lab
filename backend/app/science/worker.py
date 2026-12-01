@@ -55,7 +55,10 @@ def main() -> None:
     limits = apply_limits()
     with SessionLocal() as db:
         n = service.recover_stale(db, minutes=0)  # na inicialização, tarefas 'running' ficaram órfãs
-        service.enqueue_refresh(db, os.environ.get("WORKER_LOTTERY", "lotofacil"), reason="inicialização")
+        from app.ops.worker import lotteries
+
+        for lot in lotteries():
+            service.enqueue_refresh(db, lot, reason="inicialização")
     log.info("worker científico iniciado", extra={"limits": limits, "recovered": n})
     while not _stop:
         with SessionLocal() as db:

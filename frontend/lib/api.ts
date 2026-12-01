@@ -58,5 +58,5 @@ export const fmt = {
   brl: (s: string | number) => Number(s).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
   oneIn: (p: Prob) => (p.one_in ? `1 em ${p.one_in.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}` : "—"),
   p: (p: number | null | undefined) => (p == null ? "—" : p < 0.0001 ? "< 0,0001" : p.toLocaleString("pt-BR", { maximumFractionDigits: 4 })),
-  dz: (n: number) => String(n).padStart(2, "0"),
+  dz: (n: number) => (n === 100 ? "00" : String(n).padStart(2, "0")), // Lotomania: a dezena 100 é a "00" do volante
 };

@@ -16,13 +16,8 @@ class Settings(BaseSettings):
     enable_api_docs: bool = False
 
     # O portal oficial usa hoje o servicebus3 (verificado em 01/12/2026); configurável.
-    caixa_api_base: str = "https://servicebus3.caixa.gov.br/portaldeloterias/api"
-    caixa_timeout_s: float = 20.0
-    caixa_max_retries: int = 3
-    caixa_backoff_base_s: float = 2.0
-    caixa_retry_after_max_s: float = 300.0
-    caixa_403_cooldown_hours: float = 6.0  # suspensão automática após HTTP 403
-    caixa_fetch_delay_s: float = 0.3
+    source_retry_after_max_s: float = 300.0
+    source_403_cooldown_hours: float = 6.0  # suspensão automática da fonte após HTTP 403
     # Fase 10 — fonte independente (não oficial), verificada em 01/12/2026 a partir da VPS
     independent_enabled: bool = True
     independent_name: str = "loteriascaixa-api"

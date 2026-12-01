@@ -52,6 +52,8 @@ def multiple_bet_tier_counts(rules: LotteryRules, picked: int, matched: int) -> 
     """
     D = rules.drawn
     out = {}
+    if rules.bet_model == "fixed":  # aposta única: uma "combinação", acertos = dezenas coincidentes
+        return {t.hits: 1 if t.hits == matched else 0 for t in rules.prize_tiers}
     for t in rules.prize_tiers:
         j = t.hits
         out[j] = comb(matched, j) * comb(picked - matched, D - j) if j <= matched else 0
@@ -61,7 +63,7 @@ def multiple_bet_tier_counts(rules: LotteryRules, picked: int, matched: int) -> 
 def multiple_bet_report(rules: LotteryRules, picked: int) -> dict:
     """Relatório exato de uma aposta com ``picked`` dezenas."""
     dist = hits_distribution(rules, picked)
-    n_comb = comb(picked, rules.drawn)
+    n_comb = comb(picked, rules.drawn) if rules.bet_model == "combinatorial" else 1
     cost = rules.bet_cost(picked)
     tiers = []
     for t in rules.prize_tiers:
@@ -94,7 +96,7 @@ def multiple_bet_report(rules: LotteryRules, picked: int) -> dict:
         "tiers": tiers,
         "jackpot": _frac(p_jackpot),
         "any_prize": _frac(p_any),
-        "formula": "P(X=k) = C(15,k)·C(10,n−k) / C(25,n)",
+        "formula": f"P(X=k) = C({rules.drawn},k)·C({rules.universe - rules.drawn},n−k) / C({rules.universe},n)",
         "method": "Distribuição hipergeométrica exata (aritmética racional).",
         "fixed_prizes": fixed_prize_expectation(rules, picked),
     }
@@ -118,7 +120,13 @@ def fixed_prize_expectation(rules: LotteryRules, picked: int, on=None, contest_t
     for x, px in dist.items():
         counts = multiple_bet_tier_counts(rules, picked, x)
         ev += px * sum(Fraction(str(rule.fixed_prizes[j])) * counts[j] for j in rule.fixed_prizes)
-    cost = rule.price_per_combination * comb(picked, rules.drawn)
+    cost = rules.bet_cost(picked, on)
+    if not rule.fixed_prizes:
+        note = f"{rules.name}: todas as faixas de acertos são pagas por rateio; não há prêmio fixo para calcular."
+    else:
+        fx = ", ".join(str(k) for k in sorted(rule.fixed_prizes))
+        var = ", ".join(str(t.hits) for t in rules.prize_tiers if t.hits not in rule.fixed_prizes)
+        note = f"Inclui apenas prêmios fixos ({fx} acertos)." + (f" As faixas {var} são por rateio e não estão incluídas." if var else "")
     return {
         "available": True,
         "rule_version": rule.version,
@@ -126,7 +134,7 @@ def fixed_prize_expectation(rules: LotteryRules, picked: int, on=None, contest_t
         "expected_fixed_prizes": float(ev),
         "cost": str(cost),
         "fixed_return_ratio": float(ev / Fraction(str(cost))),
-        "note": "Inclui apenas prêmios fixos (11, 12 e 13 acertos). 14 e 15 acertos são variáveis (rateio) e não estão incluídos.",
+        "note": note,
     }
 
 
@@ -187,6 +195,7 @@ def portfolio_exact(rules: LotteryRules, tickets: list[list[int]], max_tickets: 
     """
     if not tickets:
         raise ValueError("Carteira vazia")
+    require_enumerable(rules, "o cálculo exato de carteiras")
     if len(tickets) > max_tickets:
         raise ValueError(f"Cálculo exato limitado a {max_tickets} apostas; use Monte Carlo acima disso")
     for t in tickets:
@@ -239,10 +248,22 @@ def portfolio_exact(rules: LotteryRules, tickets: list[list[int]], max_tickets: 
     }
 
 
+class ModalityLimited(Exception):
+    """Recurso que depende da enumeração exata do universo, indisponível nesta modalidade."""
+
+
+def require_enumerable(rules: LotteryRules, what: str) -> None:
+    if not rules.enumerable:
+        raise ModalityLimited(
+            f"{rules.name}: {what} exige enumerar as {rules.total_combinations:,} combinações possíveis, o que não é viável "
+            "neste servidor. Use a probabilidade exata por aposta, o simulador Monte Carlo e as estatísticas do histórico."
+            .replace(",", "."))
+
+
 def validate_ticket(rules: LotteryRules, nums) -> None:
     nums = list(nums)
-    if len(nums) != rules.drawn:
-        raise ValueError(f"Aposta deve ter {rules.drawn} dezenas")
+    if len(nums) != rules.ticket_size:
+        raise ValueError(f"Aposta deve ter {rules.ticket_size} dezenas")
     if len(set(nums)) != len(nums):
         raise ValueError("Dezenas repetidas na aposta")
     if any(not 1 <= int(x) <= rules.universe for x in nums):
@@ -261,14 +282,16 @@ def budget_coverage(rules: LotteryRules, budget) -> dict:
         qty = int(budget // cost)
         if qty == 0:
             continue
-        combos = qty * comb(picked, rules.drawn)
+        combos = qty * (comb(picked, rules.drawn) if rules.bet_model == "combinatorial" else 1)
         options.append(
             {
                 "picked": picked,
                 "bets": qty,
                 "cost": str(cost * qty),
                 "simple_combinations": combos,
-                "jackpot_upper_bound": _frac(Fraction(min(combos, rules.total_combinations), rules.total_combinations)),
+                "jackpot_upper_bound": _frac(
+                    Fraction(min(combos, rules.total_combinations), rules.total_combinations) if rules.bet_model == "combinatorial"
+                    else min(Fraction(1), qty * hits_distribution(rules, picked)[rules.drawn])),
             }
         )
     return {

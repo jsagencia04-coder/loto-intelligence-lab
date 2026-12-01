@@ -36,7 +36,7 @@ export default function IntegrityPage() {
   const { lottery, user } = useLab();
   const i = useApi<Integrity>(`/integrity/${lottery}`);
   const tone = i.data?.status === "ok" ? "emerald" : i.data?.status === "empty" ? "slate" : "amber";
-  const caixa = i.data?.providers.find((p) => p.name === "caixa_api");
+  const caixa = i.data?.providers.find((p) => p.name === "independente:loteriascaixa-api");
   return (
     <>
       <PageTitle title="Integridade da base de dados" subtitle="Fontes, cobertura, lacunas, divergências e histórico de importação. Toda informação mostra sua origem."
@@ -77,7 +77,7 @@ export default function IntegrityPage() {
             </div>
             {caixa?.status === "blocked" && (
               <p className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-amber-100">
-                A API interna da CAIXA recusou o acesso deste servidor. O sistema continua operando com os dados já importados. Para atualizar, use <strong>Importar arquivo oficial</strong> com o arquivo do portal da CAIXA (Lotofácil, &quot;Download de resultados&quot;).
+                A fonte de resultados recusou o acesso deste servidor. O sistema continua operando com os dados já importados e tenta novamente nas próximas rodadas automáticas.
               </p>
             )}
           </Card>
@@ -154,7 +154,7 @@ function Admin({ onDone }: { onDone: () => void }) {
     <Card title="Administração das fontes">
       <div className="grid gap-5 lg:grid-cols-3">
         <div>
-          <h3 className="text-sm font-semibold text-white">API interna da CAIXA</h3>
+          <h3 className="text-sm font-semibold text-white">Fonte de resultados (independente)</h3>
           <p className="mt-1 text-xs text-slate-400">Faz uma única requisição e mostra o diagnóstico (HTTP, tempo, servidor). Não grava resultados.</p>
           <button className={`${btn} mt-3`} onClick={testConn} disabled={!!busy}>{busy === "conn" ? "Testando…" : "TESTAR CONEXÃO"}</button>
           {conn && (
@@ -166,7 +166,7 @@ function Admin({ onDone }: { onDone: () => void }) {
         </div>
         <div>
           <h3 className="text-sm font-semibold text-white">Arquivo oficial de resultados</h3>
-          <p className="mt-1 text-xs text-slate-400">No portal da CAIXA, em Lotofácil, use &quot;Download de resultados&quot; e envie o arquivo .xlsx aqui. Primeiro o sistema valida e mostra o que mudaria; só depois você confirma.</p>
+          <p className="mt-1 text-xs text-slate-400">Opcional (Lotofácil): no portal da CAIXA, use &quot;Download de resultados&quot; e envie o arquivo .xlsx aqui para conferência documental. Primeiro o sistema valida e mostra o que mudaria; só depois você confirma.</p>
           <input type="file" accept=".xlsx,.csv" aria-label="Arquivo oficial de resultados" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); setDone(null); }}
             className="mt-3 block w-full text-xs text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-white" />
           <button className={`${btn} mt-3`} onClick={() => upload(true)} disabled={!file || !!busy}>{busy === "validar" ? "Validando…" : "IMPORTAR ARQUIVO OFICIAL"}</button>
@@ -187,7 +187,7 @@ function Admin({ onDone }: { onDone: () => void }) {
         </div>
         <div>
           <h3 className="text-sm font-semibold text-white">Validação do histórico</h3>
-          <p className="mt-1 text-xs text-slate-400">Revalida todos os concursos gravados (15 dezenas distintas de 1 a 25, concurso único, datas), procura lacunas e compara as fontes. Não altera nada.</p>
+          <p className="mt-1 text-xs text-slate-400">Revalida todos os concursos gravados (dezenas distintas dentro do universo da modalidade, concurso único, datas), procura lacunas e compara as fontes. Não altera nada.</p>
           <button className={`${btnGhost} mt-3`} onClick={validate} disabled={!!busy}>{busy === "hist" ? "Validando…" : "VALIDAR HISTÓRICO"}</button>
           {hist && (
             <div className="mt-3 rounded-lg border border-white/10 p-3 text-xs text-slate-300">

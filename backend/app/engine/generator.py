@@ -8,8 +8,12 @@ MODO 3 — otimizado: Google OR-Tools CP-SAT busca uma carteira que
 minimize a maior sobreposição entre pares de jogos (diversidade), sob os
 mesmos filtros, com equilíbrio opcional de uso das dezenas.
 
-Nenhum modo altera a probabilidade de uma aposta simples acertar 15
-dezenas, que é sempre 1/C(25,15).
+Nenhum modo altera a probabilidade de uma aposta simples acertar o prêmio
+máximo (Lotofácil: sempre 1/C(25,15)).
+
+Modalidades não enumeráveis (Mega-Sena, Quina, Lotomania...): o modo configurável
+usa amostragem por rejeição (uniforme no subconjunto filtrado; a fração filtrada é
+estimada pela amostra) e a carteira não recebe cálculo exato por enumeração.
 """
 from __future__ import annotations
 
@@ -19,7 +23,7 @@ from itertools import combinations
 
 import numpy as np
 
-from app.engine.features import PRIMES, feature_values
+from app.engine.features import PRIMES, band, draw_feature_values, feature_values
 from app.engine.probability import from_mask, portfolio_exact, universe_masks
 from app.lotteries.registry import LotteryRules
 
@@ -40,9 +44,9 @@ class Filters:
                 raise ValueError("Dezena fixa/excluída fora do intervalo")
         if set(self.include) & set(self.exclude):
             raise ValueError("Uma dezena não pode estar fixada e excluída")
-        if len(self.include) > rules.drawn:
+        if len(self.include) > rules.ticket_size:
             raise ValueError("Dezenas fixas excedem o tamanho da aposta")
-        if rules.universe - len(self.exclude) < rules.drawn:
+        if rules.universe - len(self.exclude) < rules.ticket_size:
             raise ValueError("Exclusões deixam menos dezenas do que o necessário")
         if self.ranges is not None and len(self.ranges) != 5:
             raise ValueError("Informe as 5 faixas")
@@ -95,6 +99,8 @@ def generate(rules: LotteryRules, mode: str, games: int, filters: Filters | None
     if n < 1:
         raise ValueError("Orçamento insuficiente para uma aposta")
     seed = int(seed if seed is not None else np.random.SeedSequence().entropy % (2**31))
+    if not rules.enumerable or rules.ticket_size != rules.drawn:
+        return _generate_sampled(rules, mode, games, n, filters, seed, time_limit_s, balance)
     U = universe_masks(rules.universe, rules.drawn)
 
     if mode == "random":
@@ -131,7 +137,78 @@ def generate(rules: LotteryRules, mode: str, games: int, filters: Filters | None
         "warning": (
             f"Os filtros restringem a escolha a {coverage_frac * 100:.2f}% das combinações possíveis. ".replace(".", ",")
             + "Isso não aumenta a chance de cada jogo: cada aposta simples continua com 1 em "
-            + f"{rules.total_combinations:,} de acertar 15 dezenas.".replace(",", ".")
+            + f"{rules.total_combinations:,} de acertar {rules.drawn} dezenas.".replace(",", ".")
+        ),
+    }
+
+
+def _passes(rules: LotteryRules, f: Filters, T: np.ndarray) -> np.ndarray:
+    ok = np.ones(T.shape[0], dtype=bool)
+    U = rules.universe
+
+    def rng_(feat, lo, hi):
+        v = draw_feature_values(T, feat, U)
+        return (v >= lo) & (v <= hi)
+    if f.odd:
+        ok &= rng_("odd_count", *f.odd)
+    if f.primes:
+        ok &= rng_("prime_count", *f.primes)
+    if f.sum:
+        ok &= rng_("sum", *f.sum)
+    if f.max_consecutive is not None:
+        ok &= draw_feature_values(T, "max_consecutive", U) <= f.max_consecutive
+    if f.ranges:
+        for b, (lo, hi) in enumerate(f.ranges, start=1):
+            ok &= rng_(f"range_{b}", lo, hi)
+    if f.include:
+        ok &= np.isin(T, f.include).sum(axis=1) == len(f.include)
+    if f.exclude:
+        ok &= ~np.isin(T, f.exclude).any(axis=1)
+    return ok
+
+
+def _random_tickets(rules: LotteryRules, rng: np.random.Generator, b: int) -> np.ndarray:
+    keys = rng.random((b, rules.universe))
+    return np.sort(np.argpartition(keys, rules.ticket_size - 1, axis=1)[:, :rules.ticket_size] + 1, axis=1)
+
+
+def _generate_sampled(rules: LotteryRules, mode: str, games: int, n: int, filters: Filters, seed: int,
+                      time_limit_s: float, balance: bool) -> dict:
+    if mode not in ("random", "configurable", "optimized"):
+        raise ValueError("Modo inválido")
+    rng = np.random.default_rng(seed)
+    solver_info, frac, sampled = None, 1.0, 0
+    if mode == "optimized":
+        filters.validate(rules)
+        tickets, solver_info = _optimize(rules, filters, n, seed, time_limit_s, balance)
+    else:
+        if mode == "configurable":
+            filters.validate(rules)
+        seen: dict[tuple, None] = {}
+        accepted = 0
+        while len(seen) < n and sampled < 2_000_000:
+            T = _random_tickets(rules, rng, 20_000)
+            sampled += T.shape[0]
+            ok = _passes(rules, filters, T) if mode == "configurable" else np.ones(T.shape[0], dtype=bool)
+            accepted += int(ok.sum())
+            for row in T[ok]:
+                seen.setdefault(tuple(int(v) for v in row), None)
+                if len(seen) >= n:
+                    break
+        if len(seen) < n:
+            raise ValueError("Os filtros são restritivos demais: poucas combinações encontradas na amostra")
+        tickets = [list(t) for t in seen][:n]
+        frac = accepted / sampled if mode == "configurable" else 1.0
+    return {
+        "mode": mode, "seed": seed, "requested_games": games, "games": tickets, "filters": asdict(filters),
+        "filtered_universe": None, "filtered_fraction": frac, "filtered_fraction_estimated": mode == "configurable",
+        "sample_size": sampled or None, "solver": solver_info, "diversity": diversity(tickets), "exact": None,
+        "exact_unavailable": f"{rules.name}: o cálculo exato da carteira por enumeração não está disponível nesta modalidade; "
+                             "use o simulador Monte Carlo.",
+        "warning": (
+            (f"Os filtros restringem a escolha a cerca de {frac * 100:.2f}% das combinações possíveis (estimativa por amostragem). "
+             .replace(".", ",") if mode == "configurable" else "")
+            + "Isso não aumenta a chance de cada jogo: cada aposta continua com a mesma probabilidade de qualquer outra."
         ),
     }
 
@@ -152,7 +229,7 @@ def diversity(tickets: list[list[int]]) -> dict:
 def _optimize(rules: LotteryRules, f: Filters, n: int, seed: int, time_limit_s: float, balance: bool):
     from ortools.sat.python import cp_model
 
-    N, D = rules.universe, rules.drawn
+    N, D = rules.universe, rules.ticket_size
     m = cp_model.CpModel()
     x = [[m.new_bool_var(f"x{g}_{i}") for i in range(N)] for g in range(n)]
     odd = [i for i in range(N) if (i + 1) % 2 == 1]
@@ -166,8 +243,9 @@ def _optimize(rules: LotteryRules, f: Filters, n: int, seed: int, time_limit_s: 
         if f.sum:
             m.add_linear_constraint(sum((i + 1) * x[g][i] for i in range(N)), *f.sum)
         if f.ranges:
-            for b, (lo, hi) in enumerate(f.ranges):
-                m.add_linear_constraint(sum(x[g][i] for i in range(5 * b, 5 * b + 5)), lo, hi)
+            for b, (lo, hi) in enumerate(f.ranges, start=1):
+                a, z = band(N, b)
+                m.add_linear_constraint(sum(x[g][i] for i in range(a - 1, z)), lo, hi)
         for v in f.include:
             m.add(x[g][v - 1] == 1)
         for v in f.exclude:
@@ -187,8 +265,9 @@ def _optimize(rules: LotteryRules, f: Filters, n: int, seed: int, time_limit_s: 
                 y.append(b)
             m.add(sum(y) <= M)
     # Simetria: ordem lexicográfica aproximada via peso binário do jogo
-    for g in range(n - 1):
-        m.add(sum((1 << i) * x[g][i] for i in range(N)) < sum((1 << i) * x[g + 1][i] for i in range(N)))
+    if N <= 30:
+        for g in range(n - 1):
+            m.add(sum((1 << i) * x[g][i] for i in range(N)) < sum((1 << i) * x[g + 1][i] for i in range(N)))
     spread = None
     if balance and n > 1:
         uses = [sum(x[g][i] for g in range(n)) for i in range(N)]

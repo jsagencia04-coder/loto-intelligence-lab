@@ -6,7 +6,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-Lottery = Literal["lotofacil", "megasena", "quina", "lotomania", "duplasena", "timemania", "diadesorte", "supersete"]
+Lottery = Literal["lotofacil", "megasena", "quina", "lotomania", "duplasena", "timemania", "diadesorte", "supersete", "maismilionaria"]
 
 
 def clean(o):
@@ -73,7 +73,7 @@ class FiltersIn(Strict):
     odd: Range | None = None
     primes: Range | None = None
     sum: Range | None = None
-    max_consecutive: int | None = Field(default=None, ge=1, le=15)
+    max_consecutive: int | None = Field(default=None, ge=1, le=50)
     ranges: list[Range] | None = None
     include: list[int] = Field(default_factory=list, max_length=15)
     exclude: list[int] = Field(default_factory=list, max_length=10)
@@ -111,7 +111,7 @@ class HypothesisIn(Strict):
     type: Literal["feature_distribution", "feature_value_rate", "number_frequency"]
     feature: str | None = None
     value: int | None = None
-    number: int | None = Field(default=None, ge=1, le=80)
+    number: int | None = Field(default=None, ge=1, le=100)
     statement: str = Field(default="", max_length=500)
     train_fraction: float = Field(default=0.7, ge=0.3, le=0.9)
     alpha: float = Field(default=0.05, gt=0, le=0.1)
