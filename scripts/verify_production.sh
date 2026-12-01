@@ -14,7 +14,7 @@ SUMMARY="$OUT/RESUMO.md"
 set -a; [ -f .env ] && . ./.env; set +a
 DOMAIN="${DOMAIN:-localhost}"
 SCHEME=https; [ "${NGINX_CONF:-}" = "nginx.http.conf" ] && SCHEME=http
-BASE="${SCHEME}://${DOMAIN}"
+BASE="${PUBLIC_BASE_URL:-${SCHEME}://${DOMAIN}}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-}"; ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 
 step() { # step "nome" comando...
@@ -26,7 +26,8 @@ step() { # step "nome" comando...
 }
 
 echo "# Evidências de produção — $(date -Is) — host $(hostname)" >> "$SUMMARY"
-echo "Commit: $(git rev-parse HEAD 2>/dev/null)" >> "$SUMMARY"
+echo "Commit: $(git rev-parse HEAD 2>/dev/null || cat .release 2>/dev/null)" >> "$SUMMARY"
+echo "URL verificada: $BASE" >> "$SUMMARY"
 
 # ---- 4. Docker ----
 step "docker compose config" docker compose --profile production config -q

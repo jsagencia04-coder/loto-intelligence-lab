@@ -65,7 +65,9 @@ services:
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
-    ports: ["80:80", "443:443"]
+    # Em servidores compartilhados (porta 80/443 de outro proxy), defina por exemplo
+    # NGINX_BIND=0.0.0.0:8480 e NGINX_TLS_BIND=127.0.0.1:8443 no .env.
+    ports: ["${NGINX_BIND:-0.0.0.0:80}:80", "${NGINX_TLS_BIND:-0.0.0.0:443}:443"]
     environment:
       DOMAIN: ${DOMAIN:-localhost}
     volumes:

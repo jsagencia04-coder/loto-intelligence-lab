@@ -12,6 +12,19 @@ sudo bash install_vps.sh
 
 O instalador faz os passos 1 a 6 abaixo e termina rodando `verify_production.sh`. O roteiro manual continua valendo como referência.
 
+### Servidor compartilhado (portas 80/443 já em uso por outro proxy, ex.: painel iContainer)
+
+Não altere o proxy existente. No `.env`, defina:
+
+```
+NGINX_BIND=0.0.0.0:8480
+NGINX_TLS_BIND=127.0.0.1:8443
+NGINX_CONF=nginx.http.conf
+PUBLIC_BASE_URL=http://IP_DA_VPS:8480
+```
+
+Para usar um domínio com HTTPS, crie o site no painel do provedor como proxy reverso para `http://127.0.0.1:8480` e emita o certificado pelo próprio painel; depois ajuste `NEXT_PUBLIC_SITE_URL`, `CORS_ORIGINS`, `COOKIE_SECURE=true` e `PUBLIC_BASE_URL` para `https://seu-dominio` e rode `docker compose --profile production up -d --build frontend backend`.
+
 ## 1. Preparar o servidor
 
 ```bash
