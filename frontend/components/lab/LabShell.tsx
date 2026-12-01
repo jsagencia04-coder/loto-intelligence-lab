@@ -17,6 +17,7 @@ const NAV: { href: string; label: string; icon: string; admin?: boolean }[] = [
   { href: "/lab/probabilidade", label: "Análise combinatória", icon: "M5 5h14v14H5zM9 9h6v6H9z" },
   { href: "/lab/gerador", label: "Gerador de jogos", icon: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" },
   { href: "/lab/simulador", label: "Simulador", icon: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 3" },
+  { href: "/lab/ciencia", label: "Science Lab", icon: "M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3M8 15h8" },
   { href: "/lab/hipoteses", label: "Laboratório de hipóteses", icon: "M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3" },
   { href: "/lab/backtesting", label: "Backtesting", icon: "M3 17l6-6 4 4 8-8M15 7h6v6" },
   { href: "/lab/auditoria", label: "Auditoria", icon: "M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z" },
