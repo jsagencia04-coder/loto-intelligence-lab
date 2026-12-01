@@ -74,7 +74,7 @@ def test_05_caixa_unavailable_is_logged(client, db, monkeypatch):
     def boom(request):
         raise httpx.ConnectError("sem rota")
 
-    monkeypatch.setattr(service, "CaixaClient", lambda lot: _mock_client(lot, boom))
+    monkeypatch.setattr(service, "CaixaInternalApiProvider", lambda lot, origin="": _mock_client(lot, boom))
     a = _login_admin(client, db)
     r = a.post("/api/ingestion/lotofacil/sync").json()
     assert r["import"]["status"] == "failed"
@@ -82,11 +82,12 @@ def test_05_caixa_unavailable_is_logged(client, db, monkeypatch):
     assert client.get("/api/integrity/lotofacil").json()["total_draws"] == 0
 
 
-from app.ingestion.service import CaixaClient as _RealCaixa  # noqa: E402
+from app.ingestion.providers import CaixaInternalApiProvider as _RealCaixa  # noqa: E402
 
 
 def _mock_client(lot, handler):
-    return _RealCaixa(lot, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    c = _RealCaixa(lot, client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None)
+    return c
 
 
 def test_06_csv_strict_rejects_invalid(client, db):
@@ -116,7 +117,7 @@ def test_08_caixa_sync_and_conflict(client, db, monkeypatch):
     def ok(request):
         return httpx.Response(200, json=latest)
 
-    monkeypatch.setattr(service, "CaixaClient", lambda lot: _mock_client(lot, ok))
+    monkeypatch.setattr(service, "CaixaInternalApiProvider", lambda lot, origin="": _mock_client(lot, ok))
     a = _login_admin(client, db)
     r = a.post("/api/ingestion/lotofacil/sync").json()
     assert r["import"]["status"] == "success" and r["import"]["inserted"] == 1
@@ -190,7 +191,7 @@ def test_13_outcome_recorded_after_draw(client, db, monkeypatch):
     from app.ingestion import service
 
     latest = {"numero": N_FIXTURE + 2, "dataApuracao": "03/06/2016", "listaDezenas": [f"{x:02d}" for x in range(1, 16)]}
-    monkeypatch.setattr(service, "CaixaClient", lambda lot: _mock_client(lot, lambda req: httpx.Response(200, json=latest)))
+    monkeypatch.setattr(service, "CaixaInternalApiProvider", lambda lot, origin="": _mock_client(lot, lambda req: httpx.Response(200, json=latest)))
     adm = _login_admin(client, db)
     r = adm.post("/api/ingestion/lotofacil/sync").json()
     assert r["audit_outcomes_recorded"] >= 2

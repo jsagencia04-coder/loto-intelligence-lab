@@ -32,7 +32,7 @@ export default function Draws() {
                     <td className="tnum py-2.5 pr-4 font-semibold text-white">{d.contest}</td>
                     <td className="tnum pr-4 text-slate-300">{d.date ?? "—"}</td>
                     <td className="pr-4"><span className="flex flex-wrap gap-1">{d.numbers.map((n) => <Ball key={n} n={n} small />)}</span></td>
-                    <td className="pr-4"><Badge tone={d.source === "caixa_api" ? "emerald" : "slate"}>{d.source === "caixa_api" ? "CAIXA" : "CSV"}</Badge></td>
+                    <td className="pr-4"><Badge tone={d.source === "csv_manual" ? "slate" : "emerald"}>{({ caixa_api: "API CAIXA", caixa_arquivo_oficial: "ARQUIVO OFICIAL CAIXA", csv_manual: "CSV MANUAL" } as Record<string, string>)[d.source] ?? d.source}</Badge></td>
                     <td className="tnum text-xs text-slate-400">{new Date(d.imported_at).toLocaleString("pt-BR")}</td>
                   </tr>
                 ))}

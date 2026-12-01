@@ -4,11 +4,12 @@ email-validator==2.4.0
 fastapi==0.165.0
 httpx==0.29.0
 numpy==2.5.3
+openpyxl==3.1.5
 ortools==9.15.6755
-psycopg==3.3.9
 psycopg-binary==3.3.9
-pydantic==2.13.5
+psycopg==3.3.9
 pydantic-settings==2.16.3
+pydantic==2.13.5
 PyJWT==2.15.0
 python-multipart==0.0.32
 scipy==1.18.1

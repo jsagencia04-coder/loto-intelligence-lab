@@ -15,8 +15,17 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
     enable_api_docs: bool = False
 
-    caixa_api_base: str = "https://servicebus2.caixa.gov.br/portaldeloterias/api"
+    # O portal oficial usa hoje o servicebus3 (verificado em 01/12/2026); configurável.
+    caixa_api_base: str = "https://servicebus3.caixa.gov.br/portaldeloterias/api"
     caixa_timeout_s: float = 20.0
+    caixa_max_retries: int = 3
+    caixa_backoff_base_s: float = 2.0
+    caixa_retry_after_max_s: float = 300.0
+    caixa_403_cooldown_hours: float = 6.0  # suspensão automática após HTTP 403
+    caixa_fetch_delay_s: float = 0.3
+    external_provider_enabled: bool = False
+    external_provider_name: str | None = None
+    external_provider_url: str | None = None
 
     ai_provider: str = "anthropic"
     anthropic_api_key: str | None = None

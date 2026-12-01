@@ -38,16 +38,18 @@ def integrity(lottery: str, db: Session = Depends(get_db)):
 
 
 @router.post("/ingestion/{lottery}/sync")
-def sync(lottery: str, max_fetch: int = Query(50, ge=1, le=500), db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def sync(lottery: str, max_fetch: int = Query(50, ge=1, le=500), force: bool = False,
+         db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Sincroniza pela API interna da CAIXA. Respeita a suspensão após HTTP 403, salvo ``force=true``."""
     rules_or_404(lottery)
-    lg = service.sync_caixa(db, lottery, max_fetch=max_fetch)
+    lg = service.sync_caixa(db, lottery, max_fetch=max_fetch, force=force, user_id=admin.id)
     evaluated = evaluate_pending(db, lottery)
     return {"import": service._log_dict(lg), "audit_outcomes_recorded": evaluated}
 
 
 @router.post("/ingestion/{lottery}/csv")
 async def upload_csv(lottery: str, file: UploadFile = File(...), strict: bool = True,
-                     db: Session = Depends(get_db), _: User = Depends(require_admin)):
+                     db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     rules_or_404(lottery)
     raw = await file.read(5_000_001)
     if len(raw) > 5_000_000:
@@ -56,9 +58,53 @@ async def upload_csv(lottery: str, file: UploadFile = File(...), strict: bool = 
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = raw.decode("latin-1")
-    lg = service.import_csv(db, lottery, text, filename=(file.filename or "upload.csv")[:200], strict=strict)
+    lg = service.import_csv(db, lottery, text, filename=(file.filename or "upload.csv")[:200], strict=strict, user_id=admin.id)
     evaluated = evaluate_pending(db, lottery)
     return {"import": service._log_dict(lg), "audit_outcomes_recorded": evaluated}
+
+
+@router.get("/ingestion/{lottery}/providers")
+def providers(lottery: str, db: Session = Depends(get_db)):
+    """Estado das fontes de dados (identifica o que é oficial e o que é independente)."""
+    rules_or_404(lottery)
+    return service.providers_overview(db, lottery)
+
+
+@router.post("/ingestion/{lottery}/test-connection")
+def test_connection(lottery: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Faz UMA requisição à API interna da CAIXA e devolve o diagnóstico (nada é gravado em draws)."""
+    rules_or_404(lottery)
+    return service.test_connection(db, lottery, user_id=admin.id)
+
+
+@router.post("/ingestion/{lottery}/official-file")
+async def official_file(lottery: str, file: UploadFile = File(...), dry_run: bool = True,
+                        db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Importa o arquivo oficial de resultados (XLSX do portal CAIXA ou CSV no mesmo leiaute).
+
+    ``dry_run=true`` (padrão) só valida e mostra o que mudaria; ``dry_run=false`` consolida.
+    """
+    rules_or_404(lottery)
+    raw = await file.read(20_000_001)
+    if len(raw) > 20_000_000:
+        raise HTTPException(413, "Arquivo maior que 20 MB")
+    name = (file.filename or "resultados").replace("\\", "/").split("/")[-1][:200]
+    out = service.import_official_file(db, lottery, raw, name, admin.id, dry_run=dry_run)
+    if not dry_run and out["import"]["status"] in ("success", "partial"):
+        out["audit_outcomes_recorded"] = evaluate_pending(db, lottery)
+    return out
+
+
+@router.get("/ingestion/{lottery}/validate-history")
+def validate_history(lottery: str, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    rules_or_404(lottery)
+    return service.validate_history(db, lottery)
+
+
+@router.get("/ingestion/{lottery}/divergences")
+def divergences(lottery: str, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    rules_or_404(lottery)
+    return service.divergences(db, lottery)
 
 
 @router.get("/ingestion/{lottery}/logs")

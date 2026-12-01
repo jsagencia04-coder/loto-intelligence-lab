@@ -80,6 +80,18 @@ class ImportLog(Base):
     rejected: Mapped[int] = mapped_column(Integer, default=0)
     errors: Mapped[list] = mapped_column(JSON, default=list)
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Fase 9.1 — proveniência e diagnóstico
+    provider: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_kind: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    ignored: Mapped[int] = mapped_column(Integer, default=0)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
+    validation: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    diagnostics: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class Lead(Base):
@@ -177,3 +189,43 @@ class RuleVersionRow(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     content_hash: Mapped[str] = mapped_column(String(64))
     registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+
+class ProviderState(Base):
+    """Estado e disponibilidade de cada fonte de resultados."""
+
+    __tablename__ = "provider_states"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lottery: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(20))
+    official: Mapped[bool] = mapped_column(Boolean)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(20), default="unknown")  # ok | degraded | blocked | unavailable | disabled | unknown
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_error_kind: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    suspended_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    records_last_run: Mapped[int] = mapped_column(Integer, default=0)
+    latest_contest_seen: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    __table_args__ = (UniqueConstraint("lottery", "name", name="uq_provider_lottery_name"),)
+
+
+class DrawObservation(Base):
+    """O que cada fonte informou para cada concurso (proveniência e comparação entre fontes)."""
+
+    __tablename__ = "draw_observations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lottery: Mapped[str] = mapped_column(String(30), index=True)
+    contest: Mapped[int] = mapped_column(Integer, index=True)
+    provider: Mapped[str] = mapped_column(String(60))
+    official: Mapped[bool] = mapped_column(Boolean)
+    numbers: Mapped[list] = mapped_column(JSON)
+    draw_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    import_log_id: Mapped[int | None] = mapped_column(ForeignKey("import_logs.id"), nullable=True)
+    __table_args__ = (UniqueConstraint("lottery", "contest", "provider", name="uq_observation_source"),)
