@@ -16,6 +16,8 @@ os.environ.pop("ANTHROPIC_API_KEY", None)
 # Testes nunca acessam a internet: um endereço inválido faz qualquer chamada acidental falhar na hora.
 os.environ["CAIXA_API_BASE"] = "https://caixa.test.invalid/portaldeloterias/api"
 os.environ["CAIXA_FETCH_DELAY_S"] = "0"
+os.environ["INDEPENDENT_API_BASE"] = "https://independente.test.invalid/api"
+os.environ["INDEPENDENT_FETCH_DELAY_S"] = "0"
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402

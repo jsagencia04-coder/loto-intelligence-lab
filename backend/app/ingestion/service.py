@@ -47,6 +47,11 @@ PROVIDERS = {
                   "note": "Integração não documentada e sem garantia de disponibilidade."},
     "caixa_arquivo_oficial": {"kind": "file", "official": True, "label": "Arquivo oficial de resultados (portal CAIXA)",
                               "note": "XLSX/CSV baixado em 'Download de resultados' e enviado por um administrador."},
+    "independente:loteriascaixa-api": {
+        "kind": "independent", "official": False, "label": "loteriascaixa-api (fonte independente)",
+        "note": "API pública e gratuita mantida por terceiros (github.com/guto-alves/loterias-api). Não oficial e sem "
+                "garantia de funcionamento. Coleta os dados do portal da CAIXA, portanto não é confirmação independente da CAIXA.",
+        "origin": "portal CAIXA"},
     "csv_manual": {"kind": "file", "official": False, "label": "Importação manual por CSV",
                    "note": "Origem declarada pelo administrador; não identificada como arquivo oficial."},
 }
@@ -79,7 +84,7 @@ def validate_draw(rules: LotteryRules, d: DrawIn) -> DrawIn:
 def provider_state(db: Session, lottery: str, name: str) -> ProviderState:
     st = db.scalar(select(ProviderState).where(ProviderState.lottery == lottery, ProviderState.name == name))
     if not st:
-        meta = PROVIDERS.get(name, {"kind": "external", "official": False})
+        meta = PROVIDERS.get(name, {"kind": "independent" if name.startswith("independente:") else "external", "official": False})
         st = ProviderState(lottery=lottery, name=name, kind=meta["kind"], official=meta["official"], enabled=True,
                            status="unknown", consecutive_failures=0, records_last_run=0)
         db.add(st)
@@ -105,6 +110,12 @@ def _record_failure(db: Session, st: ProviderState, err: ProviderError) -> None:
             st.suspended_until = now() + timedelta(seconds=min(err.retry_after, 3600))
     else:
         st.status = "unavailable"
+        cfg = get_settings()
+        if st.consecutive_failures >= cfg.circuit_failure_threshold:
+            # circuit breaker: abre após N falhas seguidas; após o intervalo, uma tentativa (meio-aberto)
+            st.suspended_until = now() + timedelta(minutes=cfg.circuit_open_minutes)
+            log.warning("circuit breaker aberto", extra={"provider": st.name, "failures": st.consecutive_failures,
+                                                         "minutes": cfg.circuit_open_minutes})
     db.commit()
 
 
@@ -158,6 +169,28 @@ def _finish(db: Session, lg: ImportLog, message: str | None = None) -> ImportLog
     return lg
 
 
+STATUS_OFFICIAL = "oficial_validado"
+STATUS_INDEPENDENT = "independente"
+STATUS_PENDING = "aguardando_validacao"
+STATUS_DIVERGENT = "divergencia"
+STATUS_REJECTED = "rejeitado"
+STATUS_LABELS = {STATUS_OFFICIAL: "OFICIAL VALIDADO", STATUS_INDEPENDENT: "FONTE INDEPENDENTE",
+                 STATUS_PENDING: "AGUARDANDO VALIDAÇÃO", STATUS_DIVERGENT: "DIVERGÊNCIA IDENTIFICADA",
+                 STATUS_REJECTED: "REJEITADO"}
+
+
+def source_is_official(source: str) -> bool:
+    return PROVIDERS.get(source, {}).get("official", False)
+
+
+def classify_source(source: str) -> str:
+    if source_is_official(source):
+        return STATUS_OFFICIAL
+    if source.startswith("independente:") or source.startswith("externo:"):
+        return STATUS_INDEPENDENT
+    return STATUS_PENDING
+
+
 def _observe(db: Session, lottery: str, d: DrawIn, provider: str, official: bool, lg: ImportLog) -> None:
     obs = db.scalar(select(DrawObservation).where(DrawObservation.lottery == lottery, DrawObservation.contest == d.contest,
                                                   DrawObservation.provider == provider))
@@ -165,53 +198,119 @@ def _observe(db: Session, lottery: str, d: DrawIn, provider: str, official: bool
         if sorted(obs.numbers) != d.numbers or (d.draw_date and obs.draw_date != d.draw_date):
             # a própria fonte mudou o que informava: guarda a nova versão sem apagar a anterior
             lg.validation = {**(lg.validation or {}), "source_changed": [*(lg.validation or {}).get("source_changed", []), d.contest]}
+        elif d.prizes and not obs.prizes:
+            obs.prizes = d.prizes
         return
     db.add(DrawObservation(lottery=lottery, contest=d.contest, provider=provider, official=official,
-                           numbers=d.numbers, draw_date=d.draw_date, import_log_id=lg.id))
+                           numbers=d.numbers, draw_date=d.draw_date, import_log_id=lg.id,
+                           draw_order=d.draw_order, prizes=d.prizes))
+
+
+def _note(lg: ImportLog, key: str, value, cap: int = 200) -> None:
+    v = dict(lg.validation or {})
+    lst = list(v.get(key, []))
+    if len(lst) < cap:
+        lst.append(value)
+    v[key] = lst
+    v[f"{key}_count"] = v.get(f"{key}_count", 0) + 1
+    lg.validation = v
+
+
+def _prizes_differ(a: list | None, b: list | None) -> list[int]:
+    if not a or not b:
+        return []
+    ma = {p["hits"]: p for p in a}
+    out = []
+    for p in b:
+        q = ma.get(p["hits"])
+        if not q:
+            continue
+        if (p.get("winners") is not None and q.get("winners") is not None and int(p["winners"]) != int(q["winners"])) or \
+           (p.get("prize") is not None and q.get("prize") is not None and abs(float(p["prize"]) - float(q["prize"])) > 0.01):
+            out.append(p["hits"])
+    return out
 
 
 def store(db: Session, rules: LotteryRules, items: list[DrawIn], lg: ImportLog, source: str, detail: str | None = None,
-          official: bool | None = None, write_draws: bool = True) -> None:
+          official: bool | None = None, write_draws: bool = True, commit: bool = True) -> dict:
+    """Grava resultados validados. Retorna os concursos inseridos, validados oficialmente e divergentes."""
     official = PROVIDERS.get(source, {}).get("official", False) if official is None else official
+    status_new = STATUS_OFFICIAL if official else classify_source(source)
+    out = {"inserted": [], "validated": [], "diverged": []}
     for d in items:
         _observe(db, rules.slug, d, source, official, lg)
         existing = db.scalar(select(Draw).where(Draw.lottery == rules.slug, Draw.contest == d.contest))
         if existing:
-            if sorted(existing.numbers) == d.numbers and (d.draw_date is None or existing.draw_date == d.draw_date):
+            same = sorted(existing.numbers) == d.numbers and (d.draw_date is None or existing.draw_date == d.draw_date)
+            if same:
                 lg.duplicates += 1
+                if official and existing.validation_status != STATUS_OFFICIAL:
+                    # conferência documental: concurso, data e dezenas conferem; a proveniência original é mantida
+                    existing.validation_status = STATUS_OFFICIAL
+                    existing.official_source = source
+                    existing.official_detail = (detail or "")[:255] or None
+                    existing.official_validated_at = now()
+                    out["validated"].append(d.contest)
+                    if d.draw_order and existing.numbers_draw_order and list(d.draw_order) != list(existing.numbers_draw_order) \
+                            and list(d.draw_order) != sorted(d.draw_order):
+                        _note(lg, "order_differs", d.contest)
+                    diff = _prizes_differ(existing.prizes, d.prizes)
+                    if diff:
+                        _note(lg, "prizes_differ", {"contest": d.contest, "tiers": diff})
+                    if d.prizes:
+                        existing.prizes, existing.prizes_source = d.prizes, source
+                elif official and d.prizes and existing.prizes_source != source and not source_is_official(existing.prizes_source or ""):
+                    existing.prizes, existing.prizes_source = d.prizes, source
+                elif not official and d.prizes and not existing.prizes:
+                    existing.prizes, existing.prizes_source = d.prizes, source
             else:
                 pending = db.scalars(select(DrawRevision.new_numbers).where(DrawRevision.draw_id == existing.id,
                                                                             DrawRevision.status == "pending")).all()
                 if d.numbers not in [sorted(p) for p in pending]:
                     db.add(DrawRevision(draw_id=existing.id, old_numbers=existing.numbers, new_numbers=d.numbers,
                                         old_date=existing.draw_date, new_date=d.draw_date, source=source))
+                if official or existing.validation_status != STATUS_OFFICIAL:
+                    existing.validation_status = STATUS_DIVERGENT
                 lg.conflicts += 1
+                out["diverged"].append(d.contest)
             continue
         if not write_draws:
             lg.ignored = (lg.ignored or 0) + 1
             continue
         db.add(Draw(lottery=rules.slug, contest=d.contest, draw_date=d.draw_date, numbers=d.numbers,
-                    numbers_draw_order=d.draw_order, source=source, source_detail=detail, import_log_id=lg.id))
+                    numbers_draw_order=d.draw_order, source=source, source_detail=detail, import_log_id=lg.id,
+                    validation_status=status_new, prizes=d.prizes, prizes_source=source if d.prizes else None,
+                    location=d.location,
+                    official_source=source if official else None, official_detail=(detail or "")[:255] if official else None,
+                    official_validated_at=now() if official else None))
         lg.inserted += 1
-    db.commit()
+        out["inserted"].append(d.contest)
+    if commit:
+        db.commit()
+    else:
+        db.flush()
+    return out
 
 
 def _preview(db: Session, rules: LotteryRules, items: list[DrawIn]) -> dict:
-    existing = {c: (sorted(n), dt) for c, n, dt in db.execute(
-        select(Draw.contest, Draw.numbers, Draw.draw_date).where(Draw.lottery == rules.slug)).all()}
-    new, dup, conf = 0, 0, []
+    existing = {c: (sorted(n), dt, vs) for c, n, dt, vs in db.execute(
+        select(Draw.contest, Draw.numbers, Draw.draw_date, Draw.validation_status).where(Draw.lottery == rules.slug)).all()}
+    new, dup, conf, to_validate = 0, 0, [], 0
     for d in items:
         e = existing.get(d.contest)
         if not e:
             new += 1
         elif e[0] == d.numbers and (d.draw_date is None or e[1] == d.draw_date):
             dup += 1
+            if e[2] != STATUS_OFFICIAL:
+                to_validate += 1
         else:
             conf.append({"contest": d.contest, "current": e[0], "file": d.numbers,
                          "current_date": str(e[1]) if e[1] else None, "file_date": str(d.draw_date) if d.draw_date else None})
     contests = sorted(d.contest for d in items)
     gaps = [n for n in range(contests[0], contests[-1] + 1) if n not in set(contests)] if contests else []
     return {"rows_valid": len(items), "new": new, "duplicates": dup, "conflicts": len(conf), "conflict_samples": conf[:20],
+            "would_validate": to_validate,
             "first_contest": contests[0] if contests else None, "last_contest": contests[-1] if contests else None,
             "gaps_in_file": gaps[:100], "gaps_in_file_count": len(gaps)}
 
@@ -266,7 +365,7 @@ def sync_caixa(db: Session, lottery: str, client: CaixaInternalApiProvider | Non
             lg.errors = [*lg.errors, f"concurso {n}: {e}"]
         if delay_s:
             time.sleep(delay_s)
-    store(db, rules, items, lg, "caixa_api", provider.base)
+    lg.result = store(db, rules, items, lg, "caixa_api", provider.base)
     if stopped:
         _record_failure(db, st, stopped)
         lg.error_kind = stopped.kind
@@ -358,13 +457,13 @@ def import_official_file(db: Session, lottery: str, content: bytes, filename: st
         lg.status = "failed"
         _finish(db, lg, "Arquivo rejeitado: há linhas inválidas. Nada foi gravado.")
     else:
-        store(db, rules, valid, lg, source, f"{filename} sha256:{pf.sha256}", official=PROVIDERS[source]["official"])
+        lg.result = store(db, rules, valid, lg, source, f"{filename} sha256:{pf.sha256}", official=PROVIDERS[source]["official"])
         st = provider_state(db, lottery, source)
         _record_success(db, st, records=lg.inserted, latest=preview["last_contest"])
         _finish(db, lg)
     return {"import": _log_dict(lg), "sha256": pf.sha256, "format": pf.file_format, "rows": pf.rows,
             "invalid_rows": len(invalid), "invalid_samples": invalid[:20], "preview": preview,
-            "previously_imported_import_id": already, "dry_run": dry_run}
+            "previously_imported_import_id": already, "dry_run": dry_run, "_result": getattr(lg, "result", None)}
 
 
 def import_csv(db: Session, lottery: str, content: str, filename: str = "upload.csv", strict: bool = True,
@@ -410,7 +509,7 @@ def import_csv(db: Session, lottery: str, content: str, filename: str = "upload.
     if strict and errors:
         lg.status = "failed"
         return _finish(db, lg, "Arquivo rejeitado por erros de validação (modo estrito)")
-    store(db, rules, items, lg, "csv_manual", filename)
+    lg.result = store(db, rules, items, lg, "csv_manual", filename)
     return _finish(db, lg)
 
 
@@ -463,6 +562,7 @@ def divergences(db: Session, lottery: str, limit: int = 100) -> list[dict]:
 
 def provider_status_dict(st: ProviderState) -> dict:
     meta = PROVIDERS.get(st.name, {"label": st.name, "note": "Fonte independente (não oficial)."})
+    meta = {**meta, "origin": meta.get("origin")}
     return {
         "name": st.name, "label": meta.get("label", st.name), "note": meta.get("note"), "kind": st.kind,
         "official": st.official, "enabled": st.enabled, "status": "suspended" if is_suspended(st) and st.status != "blocked" else st.status,
@@ -470,6 +570,8 @@ def provider_status_dict(st: ProviderState) -> dict:
         "last_http_status": st.last_http_status, "last_error_kind": st.last_error_kind, "last_error": st.last_error,
         "consecutive_failures": st.consecutive_failures, "suspended_until": _iso(st.suspended_until) if is_suspended(st) else None,
         "records_last_run": st.records_last_run, "latest_contest_seen": st.latest_contest_seen,
+        "data_origin": meta.get("origin"), "circuit_open": bool(is_suspended(st) and st.last_error_kind != "forbidden"
+                                                                and st.status == "unavailable"),
     }
 
 
@@ -478,7 +580,10 @@ def _iso(dt: datetime | None) -> str | None:
 
 
 def providers_overview(db: Session, lottery: str) -> list[dict]:
-    for name in ("caixa_api", "caixa_arquivo_oficial"):
+    names = ["caixa_api", "caixa_arquivo_oficial"]
+    if get_settings().independent_enabled:
+        names.append(f"independente:{get_settings().independent_name}")
+    for name in names:
         provider_state(db, lottery, name)
     states = db.scalars(select(ProviderState).where(ProviderState.lottery == lottery).order_by(ProviderState.id)).all()
     out = [provider_status_dict(s) for s in states]
@@ -536,6 +641,8 @@ def integrity(db: Session, lottery: str) -> dict:
         if len(nums) != rules.drawn or len(set(nums)) != rules.drawn or any(not 1 <= n <= rules.universe for n in nums):
             invalid += 1
     by_source = dict(db.execute(select(Draw.source, func.count()).where(Draw.lottery == lottery).group_by(Draw.source)).all())
+    by_status = dict(db.execute(select(Draw.validation_status, func.count()).where(Draw.lottery == lottery)
+                                .group_by(Draw.validation_status)).all())
     last = db.scalar(select(ImportLog).where(ImportLog.lottery == lottery, ImportLog.dry_run.is_not(True))
                      .order_by(ImportLog.id.desc()).limit(1))
     last_ok = db.scalar(select(ImportLog).where(ImportLog.lottery == lottery, ImportLog.status.in_(("success", "partial")),
@@ -562,6 +669,9 @@ def integrity(db: Session, lottery: str) -> dict:
         "pending_conflicts": pending,
         "divergences": len(divergences(db, lottery)),
         "by_source": by_source,
+        "by_status": by_status,
+        "last_official_contest": db.scalar(select(func.max(Draw.contest)).where(Draw.lottery == lottery,
+                                                                               Draw.validation_status == STATUS_OFFICIAL)),
         "providers": providers,
         "import_history": [_log_dict(x) for x in history],
         "last_import": _log_dict(last),
@@ -592,6 +702,17 @@ def apply_revision(db: Session, revision_id: int, user_id: int, accept: bool) ->
         if rev.new_date:
             d.draw_date = rev.new_date
         d.source_detail = f"{d.source_detail or ''} | revisão #{rev.id} aplicada (fonte {rev.source})"[:255]
+    d = db.get(Draw, rev.draw_id)
+    if accept:
+        if source_is_official(rev.source):
+            d.validation_status, d.official_source, d.official_validated_at = STATUS_OFFICIAL, rev.source, now()
+        else:
+            d.validation_status = classify_source(rev.source)
+    else:
+        still = db.scalar(select(func.count()).select_from(DrawRevision).where(
+            DrawRevision.draw_id == d.id, DrawRevision.status == "pending", DrawRevision.id != rev.id))
+        if not still:
+            d.validation_status = STATUS_OFFICIAL if d.official_source else classify_source(d.source)
     rev.status = "applied" if accept else "rejected"
     rev.resolved_at = now()
     rev.resolved_by = user_id

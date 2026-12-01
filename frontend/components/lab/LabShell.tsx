@@ -6,11 +6,13 @@ import { useState } from "react";
 import { Logo } from "@/components/Logo";
 import { api } from "@/lib/api";
 import { LOTTERIES } from "@/lib/site";
+import { Bell } from "./Bell";
 import { LabProvider, useLab } from "./context";
 
-const NAV = [
+const NAV: { href: string; label: string; icon: string; admin?: boolean }[] = [
   { href: "/lab", label: "Visão geral", icon: "M3 12l9-8 9 8M5 10v10h14V10" },
-  { href: "/lab/concursos", label: "Últimos concursos", icon: "M4 6h16M4 12h16M4 18h10" },
+  { href: "/lab/resultados", label: "Resultados", icon: "M4 6h16M4 12h16M4 18h10" },
+  { href: "/lab/meus-jogos", label: "Meus jogos", icon: "M9 11l3 3 8-8M20 12v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1h11" },
   { href: "/lab/estatistica", label: "Indicadores estatísticos", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
   { href: "/lab/probabilidade", label: "Análise combinatória", icon: "M5 5h14v14H5zM9 9h6v6H9z" },
   { href: "/lab/gerador", label: "Gerador de jogos", icon: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" },
@@ -20,6 +22,7 @@ const NAV = [
   { href: "/lab/auditoria", label: "Auditoria", icon: "M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z" },
   { href: "/lab/analista", label: "LOTO AI ANALYST", icon: "M12 2a7 7 0 017 7c0 3-2 5-3 6v3H8v-3C7 14 5 12 5 9a7 7 0 017-7z" },
   { href: "/lab/integridade", label: "Integridade da base", icon: "M4 7c0-2 4-3 8-3s8 1 8 3-4 3-8 3-8-1-8-3zM4 7v10c0 2 4 3 8 3s8-1 8-3V7" },
+  { href: "/lab/operacoes", label: "Central operacional", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12h2M3 12h2M12 3v2M12 19v2", admin: true },
 ];
 
 const PERIODS: { v: number | null; l: string }[] = [
@@ -32,9 +35,10 @@ const PERIODS: { v: number | null; l: string }[] = [
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
+  const { user } = useLab();
   return (
     <nav aria-label="Laboratório" className="space-y-1">
-      {NAV.map((n) => {
+      {NAV.filter((n) => !n.admin || user?.role === "admin").map((n) => {
         const active = n.href === "/lab" ? path === "/lab" : path.startsWith(n.href);
         return (
           <Link key={n.href} href={n.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
@@ -71,6 +75,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
       <div className="ml-auto flex items-center gap-2 text-sm">
         {user ? (
           <>
+            <Bell />
             <span className="hidden text-slate-400 sm:inline">{user.email}{user.role === "admin" ? " · admin" : ""}</span>
             <button className="rounded-lg border border-white/10 px-3 py-1.5 text-slate-300 hover:bg-white/5"
               onClick={async () => { await api("/auth/logout", { method: "POST", json: {} }); await refreshUser(); router.refresh(); }}>

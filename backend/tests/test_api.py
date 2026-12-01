@@ -135,7 +135,9 @@ def test_08_caixa_sync_and_conflict(client, db, monkeypatch):
 
 def test_09_stats_endpoints(client):
     ov = client.get("/api/stats/lotofacil/overview").json()
-    assert ov["official_data"] is True and ov["draws"] == N_FIXTURE + 1
+    # CSV manual não é fonte oficial: a visão geral não pode rotular a base como "dados oficiais"
+    assert ov["official_data"] is False and ov["draws"] == N_FIXTURE + 1
+    assert ov["data_status"]["aguardando_validacao"]["count"] == N_FIXTURE and ov["data_status"]["oficial_validado"]["count"] == 1
     for a in ("frequency", "gaps", "repeats", "uniformity", "runs", "windows", "anomalies"):
         r = client.get(f"/api/stats/lotofacil/{a}?last=100")
         assert r.status_code == 200, a

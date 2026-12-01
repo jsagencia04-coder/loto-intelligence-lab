@@ -32,16 +32,18 @@ Regras inegociáveis:
 3. Sorteios são aleatórios e independentes. Frequência passada não altera a probabilidade futura. Nunca apresente previsões, "dezenas quentes que vão sair" ou garantias.
 4. Ao falar de filtros ou carteiras otimizadas, deixe claro que cada aposta simples mantém 1 em 3.268.760 de acertar 15 dezenas.
 5. Significância estatística não é vantagem financeira. Mencione limitações e correções para múltiplos testes.
-6. Distinga sempre resultados simulados de resultados oficiais.
+6. Distinga sempre resultados simulados de resultados oficiais. Cada concurso tem um status de validação
+   (OFICIAL VALIDADO, FONTE INDEPENDENTE, AGUARDANDO VALIDAÇÃO, DIVERGÊNCIA IDENTIFICADA): informe quando a
+   análise usar resultados de fonte independente ainda não conferidos com a CAIXA.
 7. Responda em português do Brasil, de forma objetiva, citando método, amostra e limitações.
 """
 
 TOOLS = [
-    {"name": "database_status", "description": "Estado e integridade da base de resultados oficiais (total, período, lacunas, última importação).",
+    {"name": "database_status", "description": "Estado e integridade da base de resultados (total, período, lacunas, contagem por status de validação, fontes, última importação).",
      "parameters": {"type": "object", "properties": {"lottery": {"type": "string", "default": "lotofacil"}}}},
-    {"name": "latest_draws", "description": "Últimos concursos oficiais.",
+    {"name": "latest_draws", "description": "Últimos concursos armazenados, com fonte e status de validação.",
      "parameters": {"type": "object", "properties": {"lottery": {"type": "string", "default": "lotofacil"}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}}},
-    {"name": "statistical_analysis", "description": "Executa uma análise estatística sobre resultados oficiais. analysis: frequency, gaps, repeats, pairs, uniformity, runs, windows, anomalies, stability. last: 10, 50, 100, 500 ou omitido (histórico completo).",
+    {"name": "statistical_analysis", "description": "Executa uma análise estatística sobre os resultados armazenados. analysis: frequency, gaps, repeats, pairs, uniformity, runs, windows, anomalies, stability. last: 10, 50, 100, 500 ou omitido (histórico completo).",
      "parameters": {"type": "object", "required": ["analysis"], "properties": {
          "lottery": {"type": "string", "default": "lotofacil"},
          "analysis": {"type": "string", "enum": ["frequency", "gaps", "repeats", "pairs", "uniformity", "runs", "windows", "anomalies", "stability"]},
@@ -102,7 +104,8 @@ def execute(db: Session, name: str, a: dict) -> dict:
         return integrity(db, lot)
     if name == "latest_draws":
         rows = db.scalars(select(Draw).where(Draw.lottery == lot).order_by(Draw.contest.desc()).limit(min(int(a.get("limit", 10)), 50))).all()
-        return {"official": True, "draws": [{"contest": d.contest, "date": str(d.draw_date), "numbers": sorted(d.numbers)} for d in rows]}
+        return {"draws": [{"contest": d.contest, "date": str(d.draw_date), "numbers": sorted(d.numbers), "source": d.source,
+                           "validation_status": d.validation_status} for d in rows]}
     if name == "statistical_analysis":
         from app.api.analysis import ANALYSES
         draws, c, d = load_draws(db, lot, a.get("last"), min_draws=2)

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.ai import analyst
 from app.ai.provider import ProviderUnavailable, get_provider
-from app.api import analysis, audit_routes, auth, data_routes
+from app.api import analysis, audit_routes, auth, data_routes, games_routes, ops_routes, results_routes
 from app.config import get_settings
 from app.db import get_db
 from app.limiter import limiter
@@ -71,6 +71,9 @@ app.include_router(auth.router)
 app.include_router(data_routes.router)
 app.include_router(analysis.router)
 app.include_router(audit_routes.router)
+app.include_router(results_routes.router)
+app.include_router(games_routes.router)
+app.include_router(ops_routes.router)
 
 
 @app.get("/api/health", tags=["sistema"])

@@ -28,7 +28,8 @@ const PROV_STATUS: Record<string, [string, "emerald" | "amber" | "rose" | "slate
   ok: ["DISPONÍVEL", "emerald"], blocked: ["BLOQUEADA (403)", "rose"], unavailable: ["INDISPONÍVEL", "rose"], degraded: ["LIMITADA", "amber"],
   suspended: ["SUSPENSA", "amber"], disabled: ["DESABILITADA", "slate"], unknown: ["SEM TENTATIVAS", "slate"],
 };
-const SOURCE_LABEL: Record<string, string> = { caixa_api: "API CAIXA", caixa_arquivo_oficial: "Arquivo oficial CAIXA", csv_manual: "CSV manual" };
+const SOURCE_LABEL: Record<string, string> = { caixa_api: "API CAIXA", caixa_arquivo_oficial: "Arquivo oficial CAIXA", csv_manual: "CSV manual",
+  "independente:loteriascaixa-api": "loteriascaixa-api (independente)" };
 const dt = (s?: string | null) => (s ? new Date(s).toLocaleString("pt-BR") : "—");
 
 export default function IntegrityPage() {

@@ -19,6 +19,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://loto:${POSTGRES_PASSWORD}@db:5432/loto
+      FRONTEND_INTERNAL_URL: http://frontend:3000/
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
@@ -29,15 +30,18 @@ services:
       start_period: 40s
 
   scheduler:
-    # Atualização automática de resultados: a cada 30 min, das 20h às 23h59 (sorteios às 21h), e às 9h.
+    # Worker de sincronização (app/ops/worker.py): agenda em America/Sao_Paulo configurável pelo painel,
+    # execução na inicialização, bloqueio de concorrência, checkpoint e retomada. Independe do navegador.
     build: ./backend
     restart: unless-stopped
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://loto:${POSTGRES_PASSWORD}@db:5432/loto
+      TZ: America/Sao_Paulo
     depends_on:
       backend: { condition: service_healthy }   # garante migrações aplicadas antes da 1ª sincronização
-    entrypoint: ["sh", "scripts/scheduler.sh"]
+    entrypoint: ["python", "-m", "app.ops.worker"]
+    stop_grace_period: 30s
     healthcheck: { disable: true }
 
   frontend:

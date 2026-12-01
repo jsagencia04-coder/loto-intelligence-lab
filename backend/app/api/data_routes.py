@@ -4,10 +4,11 @@ from sqlalchemy.orm import Session
 
 from app.data import rules_or_404
 from app.db import get_db
-from app.engine.audit import evaluate_pending
 from app.ingestion import service
 from app.lotteries.registry import list_lotteries
 from app.models import Draw, DrawRevision, ImportLog, User
+from app.ops import pipeline
+from app.results import conference
 from app.security import require_admin
 
 router = APIRouter(prefix="/api", tags=["dados"])
@@ -25,9 +26,10 @@ def draws(lottery: str, limit: int = Query(20, ge=1, le=500), offset: int = Quer
     rows = db.scalars(select(Draw).where(Draw.lottery == lottery).order_by(Draw.contest.desc()).offset(offset).limit(limit)).all()
     return {
         "total": total,
-        "official": True,
         "items": [{"contest": d.contest, "date": str(d.draw_date) if d.draw_date else None, "numbers": sorted(d.numbers),
-                   "source": d.source, "imported_at": d.imported_at.isoformat()} for d in rows],
+                   "source": d.source, "validation_status": d.validation_status,
+                   "validation_label": service.STATUS_LABELS.get(d.validation_status, d.validation_status),
+                   "imported_at": d.imported_at.isoformat()} for d in rows],
     }
 
 
@@ -43,8 +45,8 @@ def sync(lottery: str, max_fetch: int = Query(50, ge=1, le=500), force: bool = F
     """Sincroniza pela API interna da CAIXA. Respeita a suspensão após HTTP 403, salvo ``force=true``."""
     rules_or_404(lottery)
     lg = service.sync_caixa(db, lottery, max_fetch=max_fetch, force=force, user_id=admin.id)
-    evaluated = evaluate_pending(db, lottery)
-    return {"import": service._log_dict(lg), "audit_outcomes_recorded": evaluated}
+    post = pipeline.after_ingest(db, lottery, getattr(lg, "result", None))
+    return {"import": service._log_dict(lg), "audit_outcomes_recorded": post["strategy_outcomes"], "post": post}
 
 
 @router.post("/ingestion/{lottery}/csv")
@@ -59,8 +61,8 @@ async def upload_csv(lottery: str, file: UploadFile = File(...), strict: bool = 
     except UnicodeDecodeError:
         text = raw.decode("latin-1")
     lg = service.import_csv(db, lottery, text, filename=(file.filename or "upload.csv")[:200], strict=strict, user_id=admin.id)
-    evaluated = evaluate_pending(db, lottery)
-    return {"import": service._log_dict(lg), "audit_outcomes_recorded": evaluated}
+    post = pipeline.after_ingest(db, lottery, getattr(lg, "result", None))
+    return {"import": service._log_dict(lg), "audit_outcomes_recorded": post["strategy_outcomes"], "post": post}
 
 
 @router.get("/ingestion/{lottery}/providers")
@@ -90,8 +92,11 @@ async def official_file(lottery: str, file: UploadFile = File(...), dry_run: boo
         raise HTTPException(413, "Arquivo maior que 20 MB")
     name = (file.filename or "resultados").replace("\\", "/").split("/")[-1][:200]
     out = service.import_official_file(db, lottery, raw, name, admin.id, dry_run=dry_run)
+    res = out.pop("_result", None)
     if not dry_run and out["import"]["status"] in ("success", "partial"):
-        out["audit_outcomes_recorded"] = evaluate_pending(db, lottery)
+        post = pipeline.after_ingest(db, lottery, res, history=len((res or {}).get("inserted", [])) > 3)
+        out["audit_outcomes_recorded"] = post["strategy_outcomes"]
+        out["post"] = post
     return out
 
 
@@ -129,4 +134,6 @@ def resolve(rid: int, action: str, db: Session = Depends(get_db), admin: User = 
         r = service.apply_revision(db, rid, admin.id, action == "apply")
     except ValueError as e:
         raise HTTPException(404, str(e)) from e
-    return {"id": r.id, "status": r.status}
+    d = db.get(Draw, r.draw_id)
+    rechecked = conference.check_contests(db, d.lottery, [d.contest], reason=f"revisão #{r.id} {r.status}")["created"]
+    return {"id": r.id, "status": r.status, "checks_reprocessed": rechecked}

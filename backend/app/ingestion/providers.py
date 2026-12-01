@@ -49,6 +49,8 @@ class DrawIn:
     numbers: list[int]
     draw_order: list[int] | None = None
     special: int | None = None  # indicadorConcursoEspecial, quando informado
+    prizes: list[dict] | None = None  # [{hits, winners, prize}] quando a fonte informa
+    location: str | None = None
 
 
 class ValidationError(ValueError):
@@ -140,27 +142,28 @@ class LotteryDataProvider(ABC):
     def fetch_contest(self, n: int) -> DrawIn: ...
 
 
-class CaixaInternalApiProvider(LotteryDataProvider):
-    name = "caixa_api"
-    kind = "api"
-    official = True
-    description = "API interna do portal de loterias da CAIXA (não documentada, sem garantia de disponibilidade)"
+class HttpPolicyMixin:
+    """Política de erros HTTP comum a todos os provedores remotos (ver docstring do módulo)."""
 
-    def __init__(self, lottery: str, client: httpx.Client | None = None, sleep=time.sleep, origin: str = "backend"):
-        s = get_settings()
-        self.lottery = lottery
-        self.base = f"{s.caixa_api_base}/{lottery}"
-        self.max_retries = s.caixa_max_retries
-        self.backoff_base = s.caixa_backoff_base_s
-        self.retry_after_max = s.caixa_retry_after_max_s
+    max_retries: int
+    backoff_base: float
+    retry_after_max: float
+    sleep = staticmethod(time.sleep)
+    origin: str = "backend"
+    last_diagnostics: dict | None = None
+    http: httpx.Client
+
+    def _setup_http(self, client, sleep, origin, timeout, retries, backoff, retry_after_max):
+        self.max_retries = retries
+        self.backoff_base = backoff
+        self.retry_after_max = retry_after_max
         self.sleep = sleep
         self.origin = origin
-        self.last_diagnostics: dict | None = None
-        self.http = client or httpx.Client(timeout=s.caixa_timeout_s,
-                                           headers={"Accept": "application/json", "User-Agent": "LotoIntelligenceLab/1.0"})
+        self.last_diagnostics = None
+        self.http = client or httpx.Client(timeout=timeout, headers={"Accept": "application/json",
+                                                                     "User-Agent": "LotoIntelligenceLab/1.0"})
 
-    # -- requisição com política de erros --------------------------------
-    def _get_json(self, url: str) -> dict:
+    def _get_json(self, url: str):
         attempt = 0
         while True:
             attempt += 1
@@ -210,6 +213,21 @@ class CaixaInternalApiProvider(LotteryDataProvider):
                     continue
                 raise ProviderError("server_error", f"Erro do servidor (HTTP {code}) após {attempt} tentativas", code, diagnostics=diag)
             raise ProviderError("http_error", f"Resposta HTTP inesperada: {code}", code, diagnostics=diag)
+
+
+
+class CaixaInternalApiProvider(HttpPolicyMixin, LotteryDataProvider):
+    name = "caixa_api"
+    kind = "api"
+    official = True
+    description = "API interna do portal de loterias da CAIXA (não documentada, sem garantia de disponibilidade)"
+
+    def __init__(self, lottery: str, client: httpx.Client | None = None, sleep=time.sleep, origin: str = "backend"):
+        s = get_settings()
+        self.lottery = lottery
+        self.base = f"{s.caixa_api_base}/{lottery}"
+        self._setup_http(client, sleep, origin, s.caixa_timeout_s, s.caixa_max_retries, s.caixa_backoff_base_s,
+                         s.caixa_retry_after_max_s)
 
     # compatibilidade: payload bruto
     def latest(self) -> dict:
@@ -320,7 +338,9 @@ class CaixaOfficialFileProvider:
                     nums = [int(x) for x in re.split(r"[\s,;-]+", str(cell(dezenas_col)).strip()) if x]
                 else:
                     nums = [_to_int(cell(idx[f"bola{i}"]), f"Bola{i}") for i in range(1, drawn + 1)]
-                d = DrawIn(contest, parse_date(cell(date_col)) if date_col is not None else None, nums)
+                d = DrawIn(contest, parse_date(cell(date_col)) if date_col is not None else None, nums,
+                           draw_order=list(nums) if not (dezenas_col is not None and missing) else None,
+                           prizes=_file_prizes(cell, idx))
                 if d.contest in seen:
                     raise ValidationError(f"concurso {d.contest} repetido no arquivo")
                 seen.add(d.contest)
@@ -348,6 +368,35 @@ class CaixaOfficialFileProvider:
         return [r for r in csv.reader(io.StringIO(text), delimiter=delim)]
 
 
+def _money(v) -> float | None:
+    if v is None or str(v).strip() == "":
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    t = re.sub(r"[^0-9,.-]", "", str(v))
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def _file_prizes(cell, idx) -> list[dict] | None:
+    out = []
+    for k in (15, 14, 13, 12, 11):
+        gi, ri = idx.get(f"ganhadores{k}acertos"), idx.get(f"rateio{k}acertos")
+        if gi is None and ri is None:
+            continue
+        g = cell(gi)
+        try:
+            winners = int(float(str(g).strip())) if g is not None and str(g).strip() != "" else None
+        except ValueError:
+            winners = None
+        out.append({"hits": k, "winners": winners, "prize": _money(cell(ri))})
+    return out or None
+
+
 def _to_int(v, what: str) -> int:
     if v is None or str(v).strip() == "":
         raise ValidationError(f"{what} vazio")
@@ -356,6 +405,86 @@ def _to_int(v, what: str) -> int:
             raise ValidationError(f"{what} não inteiro: {v}")
         return int(v)
     return int(str(v).strip())
+
+
+# ---------------------------------------------------------------------------
+# Fonte independente: loteriascaixa-api (github.com/guto-alves/loterias-api)
+# ---------------------------------------------------------------------------
+
+
+def parse_loteriascaixa(d: dict, lottery_slug: str = "lotofacil") -> DrawIn:
+    """Leiaute de https://loteriascaixa-api.herokuapp.com/api/<loteria>[/<n>|/latest] (verificado em 01/12/2026)."""
+    if not isinstance(d, dict):
+        raise ValidationError("Resposta não é um objeto JSON")
+    lot = str(d.get("loteria", "")).lower()
+    if lot and lot != lottery_slug.split("-")[0]:
+        raise ValidationError(f"Modalidade inesperada na resposta: {lot}")
+    try:
+        contest = int(d["concurso"])
+        nums = [int(x) for x in d["dezenas"]]
+    except (KeyError, TypeError, ValueError) as e:
+        raise ValidationError(f"Campos obrigatórios ausentes ou inválidos: {e}") from e
+    order = d.get("dezenasOrdemSorteio")
+    try:
+        order = [int(x) for x in order] if order else None
+    except (TypeError, ValueError):
+        order = None
+    if order and sorted(order) != sorted(nums):
+        raise ValidationError(f"Concurso {contest}: ordem do sorteio não contém as mesmas dezenas")
+    prizes = []
+    for p in d.get("premiacoes") or []:
+        m = re.match(r"\s*(\d+)", str(p.get("descricao", "")))
+        if not m:
+            continue
+        prizes.append({"hits": int(m.group(1)), "winners": p.get("ganhadores"),
+                       "prize": float(p["valorPremio"]) if p.get("valorPremio") is not None else None})
+    return DrawIn(contest, parse_date(d.get("data")), nums, draw_order=order, prizes=prizes or None,
+                  location=(str(d.get("local"))[:160] if d.get("local") else None),
+                  special=1 if d.get("concursoEspecial") else None)
+
+
+class IndependentApiProvider(HttpPolicyMixin, LotteryDataProvider):
+    """Fonte INDEPENDENTE (não oficial). Os dados dela permanecem classificados como
+    independentes até conferência documental com a CAIXA.
+
+    Origem declarada pelo próprio projeto: coleta do portal da CAIXA. Por isso NÃO
+    conta como confirmação independente de outra fonte que também derive da CAIXA.
+    """
+
+    kind = "independent"
+    official = False
+    origin_of_data = "portal CAIXA (coleta do fornecedor)"
+
+    def __init__(self, lottery: str, name: str = "loteriascaixa-api",
+                 base: str | None = None, client: httpx.Client | None = None, sleep=time.sleep, origin: str = "backend"):
+        s = get_settings()
+        self.lottery = lottery
+        self.name = f"independente:{name}"
+        self.base = f"{(base or s.independent_api_base).rstrip('/')}/{lottery.split('-')[0]}"
+        self.description = f"Fonte independente '{name}' (não oficial)"
+        self._setup_http(client, sleep, origin, s.independent_timeout_s, s.independent_max_retries,
+                         s.independent_backoff_base_s, s.caixa_retry_after_max_s)
+
+    def fetch_latest(self) -> DrawIn:
+        return parse_loteriascaixa(self._get_json(f"{self.base}/latest"), self.lottery)
+
+    def fetch_contest(self, n: int) -> DrawIn:
+        return parse_loteriascaixa(self._get_json(f"{self.base}/{n}"), self.lottery)
+
+    def fetch_all(self) -> list[dict]:
+        """Histórico completo numa só chamada (suportado pelo fornecedor). Retorna os itens brutos."""
+        data = self._get_json(self.base)
+        if not isinstance(data, list):
+            raise ProviderError("invalid_response", "Histórico completo: resposta não é uma lista", 200,
+                                diagnostics=self.last_diagnostics)
+        return data
+
+
+def independent_provider(lottery: str, **kw) -> IndependentApiProvider | None:
+    s = get_settings()
+    if not s.independent_enabled:
+        return None
+    return IndependentApiProvider(lottery, name=s.independent_name, **kw)
 
 
 # ---------------------------------------------------------------------------

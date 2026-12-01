@@ -81,7 +81,16 @@ def overview(lottery: str, last: int | None = None, db: Session = Depends(get_db
                        for c, d, n in list(zip(contests, dates, draws))[-10:][::-1]],
         })
 
-    return _cached((lottery, "overview", last, int(contests[-1]), len(contests), _data_version(db)), build)
+    out = _cached((lottery, "overview", last, int(contests[-1]), len(contests), _data_version(db)), build)
+    from sqlalchemy import func, select
+
+    from app.ingestion.service import STATUS_LABELS
+    from app.models import Draw
+
+    by_status = dict(db.execute(select(Draw.validation_status, func.count()).where(Draw.lottery == lottery)
+                                .group_by(Draw.validation_status)).all())
+    return {**out, "official_data": set(by_status) == {"oficial_validado"},
+            "data_status": {k: {"count": v, "label": STATUS_LABELS.get(k, k)} for k, v in by_status.items()}}
 
 
 @router.get("/stats/{lottery}/feature/{feature}")

@@ -23,6 +23,21 @@ class Settings(BaseSettings):
     caixa_retry_after_max_s: float = 300.0
     caixa_403_cooldown_hours: float = 6.0  # suspensão automática após HTTP 403
     caixa_fetch_delay_s: float = 0.3
+    # Fase 10 — fonte independente (não oficial), verificada em 01/12/2026 a partir da VPS
+    independent_enabled: bool = True
+    independent_name: str = "loteriascaixa-api"
+    independent_api_base: str = "https://loteriascaixa-api.herokuapp.com/api"
+    independent_timeout_s: float = 30.0
+    independent_max_retries: int = 3
+    independent_backoff_base_s: float = 2.0
+    independent_fetch_delay_s: float = 0.5
+    circuit_failure_threshold: int = 5
+    circuit_open_minutes: float = 30.0
+    history_batch_size: int = 500
+    notify_recent_contests: int = 3  # só concursos recentes geram aviso de "novo resultado"
+    worker_tick_s: float = 30.0
+    worker_run_timeout_s: float = 900.0
+    frontend_internal_url: str | None = None  # ex.: http://frontend:3000 (verificação de saúde no painel)
     external_provider_enabled: bool = False
     external_provider_name: str | None = None
     external_provider_url: str | None = None

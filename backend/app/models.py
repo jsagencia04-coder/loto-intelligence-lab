@@ -47,6 +47,14 @@ class Draw(Base):
     source_detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     import_log_id: Mapped[int | None] = mapped_column(ForeignKey("import_logs.id"), nullable=True)
+    # Fase 10 — classificação da fonte. ``source`` guarda a proveniência ORIGINAL e nunca muda.
+    validation_status: Mapped[str] = mapped_column(String(30), default="aguardando_validacao", index=True)
+    official_validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    official_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    official_detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    prizes: Mapped[list | None] = mapped_column(JSON, nullable=True)  # [{hits, winners, prize}] tal como informado
+    prizes_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    location: Mapped[str | None] = mapped_column(String(160), nullable=True)
 
 
 class DrawRevision(Base):
@@ -228,4 +236,129 @@ class DrawObservation(Base):
     draw_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     import_log_id: Mapped[int | None] = mapped_column(ForeignKey("import_logs.id"), nullable=True)
+    draw_order: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    prizes: Mapped[list | None] = mapped_column(JSON, nullable=True)
     __table_args__ = (UniqueConstraint("lottery", "contest", "provider", name="uq_observation_source"),)
+
+
+# ---------------------------------------------------------------------------
+# Fase 10 — operação automática, Meus Jogos, conferência e notificações
+# ---------------------------------------------------------------------------
+
+
+class ImportJob(Base):
+    """Importação histórica em lotes, com checkpoint e retomada."""
+
+    __tablename__ = "import_jobs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lottery: Mapped[str] = mapped_column(String(30), index=True)
+    provider: Mapped[str] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(20), default="history")
+    status: Mapped[str] = mapped_column(String(20), default="running")  # running | completed | failed | interrupted
+    mode: Mapped[str | None] = mapped_column(String(20), nullable=True)  # bulk | per_contest
+    expected_first: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expected_last: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    batch_size: Mapped[int] = mapped_column(Integer, default=500)
+    checkpoint_contest: Mapped[int] = mapped_column(Integer, default=0)  # último concurso processado
+    processed: Mapped[int] = mapped_column(Integer, default=0)
+    inserted: Mapped[int] = mapped_column(Integer, default=0)
+    duplicates: Mapped[int] = mapped_column(Integer, default=0)
+    conflicts: Mapped[int] = mapped_column(Integer, default=0)
+    rejected: Mapped[int] = mapped_column(Integer, default=0)
+    rejections: Mapped[list] = mapped_column(JSON, default=list)
+    report: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UserGame(Base):
+    """Registro em MEUS JOGOS. O registro original é preservado: dezenas e concurso não mudam."""
+
+    __tablename__ = "user_games"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    lottery: Mapped[str] = mapped_column(String(30))
+    reference_contest: Mapped[int] = mapped_column(Integer, index=True)
+    numbers: Mapped[list] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    record_type: Mapped[str] = mapped_column(String(20))  # simulacao | aposta_informada
+    method: Mapped[str] = mapped_column(String(60))  # manual | gerador:<modo> | auditoria
+    strategy_record_id: Mapped[str | None] = mapped_column(ForeignKey("strategy_records.id"), nullable=True)
+    algorithm_version: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    numbers_hash: Mapped[str] = mapped_column(String(64))
+    __table_args__ = (UniqueConstraint("owner_id", "lottery", "reference_contest", "numbers_hash", "record_type",
+                                       name="uq_user_game"),)
+
+
+class GameCheck(Base):
+    """Conferência de um registro contra um resultado. Reprocessamentos criam uma nova linha
+    e marcam a anterior como substituída (histórico auditável)."""
+
+    __tablename__ = "game_checks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    game_id: Mapped[str] = mapped_column(ForeignKey("user_games.id"), index=True)
+    contest: Mapped[int] = mapped_column(Integer)
+    draw_numbers: Mapped[list] = mapped_column(JSON)
+    draw_status: Mapped[str] = mapped_column(String(30))
+    draw_source: Mapped[str] = mapped_column(String(60))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    preliminary: Mapped[bool] = mapped_column(Boolean)
+    hits: Mapped[int] = mapped_column(Integer)
+    matched: Mapped[list] = mapped_column(JSON)
+    unmatched: Mapped[list] = mapped_column(JSON)
+    combos_by_tier: Mapped[dict] = mapped_column(JSON)
+    estimate: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    reason: Mapped[str] = mapped_column(String(120), default="automática")
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("game_id", "fingerprint", name="uq_game_check"),)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    category: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    lottery: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    contest: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    dedup_key: Mapped[str] = mapped_column(String(160))
+    data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("user_id", "dedup_key", name="uq_notification_dedup"),)
+
+
+class NotificationPref(Base):
+    __tablename__ = "notification_prefs"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    categories: Mapped[dict] = mapped_column(JSON, default=dict)  # categoria -> bool
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SystemState(Base):
+    """Estado operacional chave-valor (heartbeat do worker, pausa, agenda)."""
+
+    __tablename__ = "system_state"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+_GAME_FROZEN = ("owner_id", "lottery", "reference_contest", "numbers", "record_type", "created_at", "numbers_hash")
+
+
+@event.listens_for(UserGame, "before_update")
+def _freeze_game(mapper, connection, target):
+    from sqlalchemy import inspect
+
+    st = inspect(target)
+    for f in _GAME_FROZEN:
+        if st.attrs[f].history.has_changes():
+            raise ImmutableRecordError("O registro original do jogo é preservado e não pode ser alterado")

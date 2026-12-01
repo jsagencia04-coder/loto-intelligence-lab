@@ -1,0 +1,47 @@
+"""Estado operacional persistido no PostgreSQL (sobrevive a reinicializações)."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
+from app.models import SystemState
+
+DEFAULT_SCHEDULE = {
+    "timezone": "America/Sao_Paulo",
+    # dias: 0=segunda … 6=domingo. Janelas de maior frequência perto dos sorteios.
+    "windows": [
+        {"name": "sorteios noturnos (seg–sáb)", "days": [0, 1, 2, 3, 4, 5], "start": "20:00", "end": "23:59", "every_min": 10},
+        {"name": "domingo", "days": [6], "start": "10:00", "end": "14:00", "every_min": 10},
+    ],
+    "default_every_min": 60,
+    # datas especiais (feriados, concursos especiais, mudanças de calendário): {"date": "AAAA-MM-DD", "start", "end", "every_min"}
+    "special": [],
+}
+
+
+def get(db: Session, key: str, default=None):
+    row = db.get(SystemState, key)
+    return row.value if row else default
+
+
+def put(db: Session, key: str, value: dict) -> dict:
+    db.execute(pg_insert(SystemState).values(key=key, value=value, updated_at=datetime.now(timezone.utc))
+               .on_conflict_do_update(index_elements=["key"], set_={"value": value, "updated_at": datetime.now(timezone.utc)}))
+    db.commit()
+    return value
+
+
+def merge(db: Session, key: str, **fields) -> dict:
+    v = dict(get(db, key, {}) or {})
+    v.update(fields)
+    return put(db, key, v)
+
+
+def schedule(db: Session) -> dict:
+    return get(db, "schedule", None) or DEFAULT_SCHEDULE
+
+
+def paused(db: Session) -> bool:
+    return bool((get(db, "sync_control", {}) or {}).get("paused"))

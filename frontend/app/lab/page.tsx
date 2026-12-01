@@ -7,6 +7,7 @@ import { type Envelope, fmt } from "@/lib/api";
 
 type FreqRow = { number: number; absolute: number; relative: number; expected_relative: number; ci95: [number, number]; p_adj_bh: number; significant_after_correction: boolean };
 type Overview = {
+  official_data?: boolean; data_status?: Record<string, { count: number; label: string }>;
   draws: number;
   period: Envelope<unknown>["period"];
   frequency: Envelope<{ numbers: FreqRow[]; significant_count: number }>;
@@ -22,7 +23,8 @@ export default function Overview() {
   const { data, error, loading } = useApi<Overview>(`/stats/${lottery}/overview${qs({ last })}`);
   return (
     <>
-      <PageTitle title="Visão geral" subtitle="Indicadores calculados pelo backend a partir dos resultados oficiais importados." badge={data && <Badge>DADOS OFICIAIS · {fmt.int(data.draws)} CONCURSOS</Badge>} />
+      <PageTitle title="Visão geral" subtitle="Indicadores calculados pelo backend a partir dos resultados armazenados, com a classificação da fonte de cada concurso."
+        badge={data && <Badge tone={data.official_data ? "emerald" : "amber"}>{data.official_data ? "DADOS OFICIAIS VALIDADOS" : "INCLUI FONTE INDEPENDENTE"} · {fmt.int(data.draws)} CONCURSOS</Badge>} />
       {loading && <Loading />}
       {error && <ErrorBox error={error} />}
       {data && <Body d={data} />}
