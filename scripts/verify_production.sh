@@ -13,7 +13,8 @@ SUMMARY="$OUT/RESUMO.md"
 # shellcheck disable=SC1091
 set -a; [ -f .env ] && . ./.env; set +a
 DOMAIN="${DOMAIN:-localhost}"
-BASE="https://${DOMAIN}"
+SCHEME=https; [ "${NGINX_CONF:-}" = "nginx.http.conf" ] && SCHEME=http
+BASE="${SCHEME}://${DOMAIN}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-}"; ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 
 step() { # step "nome" comando...
@@ -43,8 +44,8 @@ step "migracoes aplicadas" docker compose exec -T backend alembic current
 step "tabela de regras" docker compose exec -T db psql -U loto -d loto -c "select version, contest_type, valid_from, from_contest, price_per_combination, fixed_prizes from rule_versions order by id;"
 step "API health (HTTPS)" curl -fsS "$BASE/api/health"
 step "frontend (HTTPS)" sh -c "curl -fsS -o /dev/null -w '%{http_code} %{ssl_verify_result}\n' '$BASE/'"
-step "redirecionamento HTTP->HTTPS" sh -c "curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'http://$DOMAIN/' | grep -E '^301 https://'"
-step "certificado TLS" sh -c "echo | openssl s_client -servername '$DOMAIN' -connect '$DOMAIN:443' 2>/dev/null | openssl x509 -noout -subject -issuer -dates"
+[ "$SCHEME" = https ] && step "redirecionamento HTTP->HTTPS" sh -c "curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'http://$DOMAIN/' | grep -E '^301 https://'"
+[ "$SCHEME" = https ] && step "certificado TLS" sh -c "echo | openssl s_client -servername '$DOMAIN' -connect '$DOMAIN:443' 2>/dev/null | openssl x509 -noout -subject -issuer -dates"
 
 # ---- 3. Sincronização real com a CAIXA ----
 if [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ]; then

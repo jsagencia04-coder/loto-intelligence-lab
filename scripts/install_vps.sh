@@ -22,20 +22,30 @@ ask() { local v; read -r -p "$1: " v; echo "$v"; }
 asks() { local v; read -r -s -p "$1: " v; echo >&2; echo "$v"; }
 
 echo "== LOTO INTELLIGENCE LAB — instalação =="
-DOMAIN=${DOMAIN:-$(ask "Domínio (ex.: lab.seudominio.com.br)")}
-LE_EMAIL=${LE_EMAIL:-$(ask "E-mail para o certificado HTTPS (Let's Encrypt)")}
+# HTTP_ONLY=1 -> modo provisório pelo IP, sem domínio/HTTPS
+HTTP_ONLY=${HTTP_ONLY:-0}
+if [ "$HTTP_ONLY" = 1 ]; then
+  DOMAIN=${DOMAIN:-$(curl -fsS https://api.ipify.org)}; LE_EMAIL=""
+else
+  DOMAIN=${DOMAIN:-$(ask "Domínio (ex.: lab.seudominio.com.br)")}
+  LE_EMAIL=${LE_EMAIL:-$(ask "E-mail para o certificado HTTPS (Let's Encrypt)")}
+fi
 ADMIN_EMAIL=${ADMIN_EMAIL:-$(ask "E-mail do administrador do laboratório")}
 ADMIN_PASSWORD=${ADMIN_PASSWORD:-$(asks "Senha do administrador (mín. 12 caracteres)")}
 [ ${#ADMIN_PASSWORD} -ge 12 ] || { echo "Senha muito curta"; exit 1; }
-GH_TOKEN=${GH_TOKEN:-$(asks "Token do GitHub com leitura do repositório privado")}
+# SOURCE_TARBALL=/caminho/loto.tar.gz -> usa o pacote enviado em vez de clonar do GitHub
+SOURCE_TARBALL=${SOURCE_TARBALL:-}
+[ -n "$SOURCE_TARBALL" ] || GH_TOKEN=${GH_TOKEN:-$(asks "Token do GitHub com leitura do repositório privado")}
 ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-$(asks "Chave Anthropic (Enter para deixar o assistente desligado)")}
 
+if [ "$HTTP_ONLY" != 1 ]; then
 echo "== Verificando DNS de $DOMAIN"
 MYIP=$(curl -fsS https://api.ipify.org || true)
 DNSIP=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}' || true)
 echo "IP desta VPS: ${MYIP:-?} · DNS de $DOMAIN: ${DNSIP:-não resolve}"
 if [ -z "$DNSIP" ] || [ "$DNSIP" != "$MYIP" ]; then
   echo "ATENÇÃO: o domínio ainda não aponta para esta VPS. Crie um registro A para $MYIP e rode novamente."; exit 1
+fi
 fi
 
 echo "== Pacotes, Docker e firewall"
@@ -46,7 +56,10 @@ systemctl enable --now docker
 ufw allow OpenSSH >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable >/dev/null
 
 echo "== Código"
-if [ -d "$APP_DIR/.git" ]; then
+if [ -n "$SOURCE_TARBALL" ]; then
+  mkdir -p "$APP_DIR"
+  tar -xzf "$SOURCE_TARBALL" -C "$APP_DIR"   # .env, certificados e evidências existentes são preservados
+elif [ -d "$APP_DIR/.git" ]; then
   git -C "$APP_DIR" -c "http.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" pull --ff-only
 else
   git -c "http.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" clone "https://github.com/$REPO.git" "$APP_DIR"
@@ -61,6 +74,10 @@ if [ ! -f .env ]; then
           s|^CORS_ORIGINS=.*|CORS_ORIGINS=https://$DOMAIN|; s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(rnd 32)|; \
           s|^SECRET_KEY=.*|SECRET_KEY=$(rnd 64)|; s|^COOKIE_SECURE=.*|COOKIE_SECURE=true|; \
           s|^ADMIN_EMAIL=.*|ADMIN_EMAIL=$ADMIN_EMAIL|; s|^ANTHROPIC_API_KEY=.*|ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY|" .env
+  if [ "$HTTP_ONLY" = 1 ]; then
+    sed -i "s|^NEXT_PUBLIC_SITE_URL=.*|NEXT_PUBLIC_SITE_URL=http://$DOMAIN|; s|^CORS_ORIGINS=.*|CORS_ORIGINS=http://$DOMAIN|; s|^COOKIE_SECURE=.*|COOKIE_SECURE=false|" .env
+    echo "NGINX_CONF=nginx.http.conf" >> .env
+  fi
   # senha do admin entre aspas simples (pode conter caracteres especiais)
   python3 - "$ADMIN_PASSWORD" <<'EOF'
 import sys, re
@@ -75,7 +92,9 @@ fi
 
 echo "== Certificado HTTPS"
 mkdir -p infra/certbot/conf infra/certbot/www
-if [ ! -f "infra/certbot/conf/live/$DOMAIN/fullchain.pem" ]; then
+if [ "$HTTP_ONLY" = 1 ]; then
+  echo "Modo provisório HTTP pelo IP: certificado não emitido."
+elif [ ! -f "infra/certbot/conf/live/$DOMAIN/fullchain.pem" ]; then
   docker compose --profile production stop nginx 2>/dev/null || true
   docker run --rm -p 80:80 -v "$PWD/infra/certbot/conf:/etc/letsencrypt" certbot/certbot \
     certonly --standalone -d "$DOMAIN" --agree-tos -m "$LE_EMAIL" --non-interactive
@@ -87,10 +106,13 @@ docker compose --profile production up -d --build
 echo "== Agendamentos (backup diário e renovação do certificado)"
 cat > /etc/cron.d/loto <<EOF
 0 3 * * * root cd $APP_DIR && bash scripts/backup.sh >> /var/log/loto-backup.log 2>&1
+EOF
+[ "$HTTP_ONLY" = 1 ] || cat >> /etc/cron.d/loto <<EOF
 0 4 * * 1 root cd $APP_DIR && docker compose --profile production stop nginx && docker run --rm -p 80:80 -v $APP_DIR/infra/certbot/conf:/etc/letsencrypt certbot/certbot renew --quiet; docker compose --profile production start nginx
 EOF
 
 echo "== Verificação de produção (gera evidências)"
 bash scripts/verify_production.sh || true
 echo
-echo "Pronto. Acesse https://$DOMAIN  ·  laboratório: https://$DOMAIN/lab/entrar  ·  evidências: $APP_DIR/evidence/"
+SCHEME=https; [ "$HTTP_ONLY" = 1 ] && SCHEME=http
+echo "Pronto. Acesse $SCHEME://$DOMAIN  ·  laboratório: $SCHEME://$DOMAIN/lab/entrar  ·  evidências: $APP_DIR/evidence/"
