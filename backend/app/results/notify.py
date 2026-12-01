@@ -62,8 +62,9 @@ def notify(db: Session, user_ids, category: str, title: str, body: str, dedup_ke
             continue
         r = db.execute(pg_insert(Notification).values(
             user_id=uid, category=category, title=title[:200], body=body, link=link, lottery=lottery, contest=contest,
-            dedup_key=dedup_key[:160], data=data, created_at=t).on_conflict_do_nothing(constraint="uq_notification_dedup"))
-        created += r.rowcount or 0
+            dedup_key=dedup_key[:160], data=data, created_at=t).on_conflict_do_nothing(constraint="uq_notification_dedup")
+            .returning(Notification.id))
+        created += len(r.fetchall())  # rowcount não é confiável com ON CONFLICT neste driver
     db.commit()
     return created
 

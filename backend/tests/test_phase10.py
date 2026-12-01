@@ -461,8 +461,11 @@ def test_notifications_api_isolation_read_and_prefs(client, clean, db):
     a = _user(client, "sino-a10@test.dev")
     uid = db.scalar(select(User.id).where(User.email == "sino-a10@test.dev"))
     other = mkuser(db, "sino-b10@test.dev")
-    notify.notify(db, [uid], "novo_resultado", "Concurso 1 disponível", "x", f"t:{LOT}:1", lottery=LOT, contest=1)
-    notify.notify(db, [uid], "novo_resultado", "Concurso 1 disponível", "x", f"t:{LOT}:1", lottery=LOT, contest=1)
+    db.execute(delete(Notification).where(Notification.user_id == uid, Notification.dedup_key == f"t:{LOT}:1"))
+    db.execute(delete(NotificationPref).where(NotificationPref.user_id == uid))
+    db.commit()
+    assert notify.notify(db, [uid], "novo_resultado", "Concurso 1 disponível", "x", f"t:{LOT}:1", lottery=LOT, contest=1) == 1
+    assert notify.notify(db, [uid], "novo_resultado", "Concurso 1 disponível", "x", f"t:{LOT}:1", lottery=LOT, contest=1) == 0
     notify.notify(db, [other.id], "novo_resultado", "Concurso 2 disponível", "y", f"t:{LOT}:2", lottery=LOT, contest=2)
     r = a.get("/api/notifications").json()
     mine = [n for n in r["items"] if n["lottery"] == LOT]
