@@ -144,10 +144,16 @@ def chat(db: Session, provider: AIProvider, message: str, history: list[dict]) -
     msgs = [{"role": m["role"], "text": str(m.get("text", ""))[:4000]} for m in history if m.get("role") in ("user", "assistant")]
     msgs.append({"role": "user", "text": message})
     trace = []
+    usage = {"input_tokens": 0, "output_tokens": 0, "requests": 0}
     for _ in range(s.ai_max_tool_rounds):
         resp = provider.complete(SYSTEM, msgs, TOOLS)
+        usage["requests"] += 1
+        usage["input_tokens"] += int(resp.usage.get("input_tokens", 0) or 0)
+        usage["output_tokens"] += int(resp.usage.get("output_tokens", 0) or 0)
         if not resp.tool_calls:
+            log.info("ai chat", extra={"provider": provider.name, "model": resp.model, **usage, "tools": [t["name"] for t in trace]})
             return {
+                "usage": usage,
                 "answer": resp.text,
                 "tool_calls": trace,
                 "data_sources": sorted({t["name"] for t in trace}),
@@ -171,6 +177,7 @@ def chat(db: Session, provider: AIProvider, message: str, history: list[dict]) -
                 results.append({"id": call["id"], "content": json.dumps({"error": str(e)}, ensure_ascii=False), "error": True})
                 trace.append({"name": call["name"], "args": call.get("args"), "ok": False, "error": str(e)})
         msgs.append({"role": "tool", "results": results})
-    return {"answer": "Limite de etapas de análise atingido. Reformule a pergunta de forma mais específica.",
+    log.info("ai chat round limit", extra={"provider": provider.name, **usage})
+    return {"usage": usage, "answer": "Limite de etapas de análise atingido. Reformule a pergunta de forma mais específica.",
             "tool_calls": trace, "data_sources": sorted({t["name"] for t in trace}), "grounded": bool(trace),
             "provider": provider.name, "model": "", "disclaimer": ""}

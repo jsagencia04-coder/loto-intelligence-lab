@@ -227,7 +227,8 @@ def test_backtest_reproducible(sim_draws):
     b = backtest.walk_forward(R, sim_draws, c, "hot", {"window": 30}, games=5, train_size=500, seed=1, baseline_reps=5, max_steps=50)
     assert a["per_step"] == b["per_step"]
     assert a["test_period"]["steps"] == 50
-    assert a["cost_total"] == str(Decimal("3.50") * 5 * 50)
+    # concursos 501–550 são anteriores a qualquer regra documentada -> sem valores em R$ (não retroativo)
+    assert a["financial"]["contests_without_documented_rule"] == 50 and a["cost_total"] == "0.00"
 
 
 def test_backtest_no_leakage(sim_draws):
@@ -258,3 +259,55 @@ def test_backtest_false_positive_rate_controlled():
                                   baseline_reps=1, max_steps=200, null_reps=500)
         rej += r["test"]["p_value"] is not None and r["test"]["p_value"] < 0.05
     assert rej / runs <= 0.15
+
+
+# ---------------- regras versionadas (Fase 9) ----------------
+
+from app.lotteries.registry import NoRuleInForce  # noqa: E402
+from datetime import date  # noqa: E402
+
+
+def test_rules_not_retroactive():
+    with pytest.raises(NoRuleInForce):
+        R.rule_for(contest=3438)
+    with pytest.raises(NoRuleInForce):
+        R.rule_for(on=date(2025, 7, 8), contest_type="regular")
+    r = R.rule_for(contest=3439)
+    assert r.price_per_combination == Decimal("3.50") and r.fixed_prizes[11] == Decimal("7.00")
+
+
+def test_rules_contest_types():
+    ind = R.rule_for(contest=3780)
+    assert ind.contest_type == "independencia"
+    assert (ind.fixed_prizes[11], ind.fixed_prizes[12], ind.fixed_prizes[13]) == (Decimal("3.50"), Decimal("7.00"), Decimal("17.50"))
+    assert R.rule_for(contest=3790).contest_type == "final_zero"
+    assert R.rule_for(contest=3791).contest_type == "regular"
+    assert R.rule_for(contest=3791).fixed_prizes[13] == Decimal("35.00")
+
+
+@pytest.mark.parametrize("n,cost", [(15, "3.50"), (16, "56.00"), (17, "476.00"), (18, "2856.00"), (19, "13566.00"), (20, "54264.00")])
+def test_official_price_table(n, cost):
+    assert R.bet_cost(n, on=date(2026, 12, 1)) == Decimal(cost)
+
+
+def test_fixed_prize_expectation_exact():
+    ev = probability.fixed_prize_expectation(R, 15, on=date(2026, 12, 1))
+    d = probability.hits_distribution(R, 15)
+    exact = 7 * d[11] + 14 * d[12] + 35 * d[13]
+    assert ev["expected_fixed_prizes"] == pytest.approx(float(exact))
+    assert ev["fixed_return_ratio"] == pytest.approx(float(exact) / 3.5)
+
+
+def test_backtest_financial_uses_rule_of_each_contest():
+    d = stats.simulate_draws(R, 120, np.random.default_rng(3))
+    c = np.arange(3400, 3520)  # cruza o início da vigência (3439)
+    r = backtest.walk_forward(R, d, c, "random", {}, games=2, train_size=20, baseline_reps=1, null_reps=50)
+    assert r["financial"]["contests_without_documented_rule"] == 3439 - 3420
+    assert r["financial"]["cost_brl"] == pytest.approx(3.5 * 2 * (3520 - 3439))
+    assert all(s["fixed_prizes_brl"] is None for s in r["per_step"] if s["contest"] < 3439)
+
+
+def test_backtest_family_correction():
+    d = stats.simulate_draws(R, 200, np.random.default_rng(4))
+    r = backtest.walk_forward(R, d, np.arange(200), "hot", {}, 5, 100, null_reps=100, family_size=4)
+    assert r["test"]["p_adj_bonferroni"] == pytest.approx(min(1.0, r["test"]["p_value"] * 4))

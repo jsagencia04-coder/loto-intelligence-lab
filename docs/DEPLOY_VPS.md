@@ -41,6 +41,14 @@ docker compose logs -f backend      # migrações + criação do admin
 curl https://SEU_DOMINIO/api/health
 ```
 
+## 4.1 Verificação com evidências (Fase 9)
+
+```bash
+bash scripts/verify_production.sh
+```
+
+O script executa build, subida, health checks, PostgreSQL, migrações, HTTPS, primeira sincronização com a CAIXA, teste de duplicidade, integridade, auditoria e backup, e grava a saída real de cada etapa em `evidence/producao-<data>/RESUMO.md`. Use essa pasta para fechar o relatório `docs/AUDITORIA_FASE9.md` e só depois crie a tag de versão.
+
 ## 5. Primeira carga de dados
 
 1. Acesse `https://SEU_DOMINIO/lab/entrar` com o admin do `.env`.

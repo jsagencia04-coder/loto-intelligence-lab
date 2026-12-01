@@ -74,7 +74,11 @@ class AnthropicProvider(AIProvider):
         except httpx.HTTPError as e:
             raise ProviderUnavailable(f"Falha de rede com o provedor de IA: {e}") from e
         if r.status_code >= 400:
-            raise ProviderUnavailable(f"Provedor de IA retornou {r.status_code}: {r.text[:300]}")
+            reason = {401: "chave de API inválida ou revogada", 403: "chave sem permissão para este recurso",
+                      429: "limite de uso do provedor atingido; tente mais tarde", 529: "provedor sobrecarregado"}.get(
+                r.status_code, "erro do provedor")
+            # o corpo da resposta não é repassado ao usuário (pode conter detalhes internos)
+            raise ProviderUnavailable(f"Provedor de IA indisponível ({r.status_code}: {reason}).")
         data = r.json()
         text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
         calls = [{"id": b["id"], "name": b["name"], "args": b.get("input", {})} for b in data.get("content", []) if b.get("type") == "tool_use"]

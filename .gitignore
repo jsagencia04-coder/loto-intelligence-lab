@@ -7,3 +7,6 @@ frontend/.next/
 frontend/*.tsbuildinfo
 backups/
 infra/certbot/
+evidence/producao-*/.cookies
+.coverage
+evidence/producao-*/

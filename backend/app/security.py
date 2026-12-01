@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 
 import bcrypt
 from fastapi import Depends, HTTPException, Request, status
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -51,8 +52,8 @@ def _user_from_request(request: Request, db: Session) -> User | None:
     if not token:
         return None
     try:
-        data = jwt.decode(token, get_settings().secret_key, algorithms=[ALG])
-    except JWTError:
+        data = jwt.decode(token, get_settings().secret_key, algorithms=[ALG], options={"require": ["exp", "sub"]})
+    except PyJWTError:
         return None
     u = db.get(User, int(data["sub"]))
     return u if u and u.role != "deleted" else None

@@ -42,9 +42,13 @@ Mesma origem para frontend e API: o cookie de sessão é `httpOnly` + `SameSite=
 - **Backtesting.** O teste de Wilcoxon (mediana) e depois o teste t (média) foram descartados: com carteiras de dezenas muito correlacionadas, os prêmios por concurso têm caudas pesadas, e a taxa de falso positivo medida ficou acima do nominal (Wilcoxon produziu p = 0,002 em dados uniformes; t ≈ 10%). O teste adotado mantém as carteiras realmente geradas e reamostra milhares de históricos uniformes, com taxa medida de 6,5% em 200 execuções (nominal 5%, erro-padrão ≈ 1,5 ponto).
 - **Hipóteses.** Classificação "confirmada" exige significância no treino (corrigida pelo tamanho da família declarado) e reprodução na amostra posterior, na mesma direção.
 
+## Regras versionadas (Fase 9)
+
+`app/lotteries/registry.py` define `RuleVersion` (modalidade, tipo de concurso, vigência por data e por número de concurso, preço, prêmios fixos, distribuição, acúmulo, fonte, data de consulta e grau de confiança). O código versionado no Git é a fonte canônica. Na inicialização, a tabela é espelhada em `rule_versions`, que é imutável por gatilho; uma versão já gravada com conteúdo diferente impede a inicialização. `rule_for(contest|date)` nunca aplica uma regra fora da vigência: concursos sem regra documentada não recebem valores em R$.
+
 ## Segurança
 
-bcrypt (12 rounds), JWT HS256 em cookie httpOnly, rate limit por IP real (slowapi + `limit_req` no Nginx), validação Pydantic com `extra=forbid`, SQL apenas via ORM/parametrizado, cabeçalhos de segurança, CSRF mitigado (SameSite=Strict + exigência de JSON/multipart), segregação de registros por dono, honeypot no formulário, IP armazenado apenas como hash com sal, exclusão de conta com anonimização dos registros de auditoria, logs JSON estruturados com request-id, `SECRET_KEY` padrão recusada em produção.
+bcrypt (12 rounds), JWT HS256 (PyJWT; `SECRET_KEY` ≥ 32 caracteres em produção) em cookie httpOnly, rate limit por IP real (slowapi + `limit_req` no Nginx), validação Pydantic com `extra=forbid`, SQL apenas via ORM/parametrizado, cabeçalhos de segurança, CSRF mitigado (SameSite=Strict + exigência de JSON/multipart), segregação de registros por dono, honeypot no formulário, IP armazenado apenas como hash com sal, exclusão de conta com anonimização dos registros de auditoria, logs JSON estruturados com request-id, `SECRET_KEY` padrão recusada em produção.
 
 ## Expansão para outras modalidades
 

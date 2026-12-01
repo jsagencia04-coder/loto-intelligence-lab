@@ -152,3 +152,28 @@ class ImmutableRecordError(Exception):
 @event.listens_for(StrategyOutcome, "before_delete")
 def _forbid(*_):
     raise ImmutableRecordError("Registros de auditoria são imutáveis")
+
+
+class RuleVersionRow(Base):
+    """Espelho no banco da tabela versionada de regras (app/lotteries/registry.py).
+    Imutável: gatilho bloqueia UPDATE/DELETE; mudança de regra = nova versão."""
+
+    __tablename__ = "rule_versions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version: Mapped[str] = mapped_column(String(80), unique=True)
+    lottery: Mapped[str] = mapped_column(String(30), index=True)
+    contest_type: Mapped[str] = mapped_column(String(30))
+    valid_from: Mapped[date] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    from_contest: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    to_contest: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    price_per_combination: Mapped[str] = mapped_column(String(20))
+    fixed_prizes: Mapped[dict] = mapped_column(JSON)
+    distribution: Mapped[dict] = mapped_column(JSON)
+    rollover: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(Text)
+    consulted_on: Mapped[date] = mapped_column(Date)
+    confidence: Mapped[str] = mapped_column(String(40))
+    notes: Mapped[str] = mapped_column(Text, default="")
+    content_hash: Mapped[str] = mapped_column(String(64))
+    registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

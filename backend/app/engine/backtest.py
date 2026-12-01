@@ -18,7 +18,7 @@ from app.engine.features import draws_to_masks
 from app.engine.generator import Filters, filter_mask
 from app.engine.probability import universe_masks
 from app.engine.stats import validate_draws
-from app.lotteries.registry import LotteryRules
+from app.lotteries.registry import LotteryRules, NoRuleInForce
 
 STRATEGIES = {
     "random": "Aleatória uniforme",
@@ -70,7 +70,7 @@ def make_strategy(rules: LotteryRules, name: str, params: dict) -> Callable:
 
 
 def walk_forward(rules: LotteryRules, draws, contests, strategy: str, params: dict, games: int,
-                 train_size: int, seed: int = 0, baseline_reps: int = 20, max_steps: int = 1000, null_reps: int = 2000) -> dict:
+                 train_size: int, seed: int = 0, baseline_reps: int = 20, max_steps: int = 1000, null_reps: int = 2000, family_size: int = 1) -> dict:
     draws = validate_draws(rules, draws)
     contests = np.asarray(contests)
     T = draws.shape[0]
@@ -87,6 +87,7 @@ def walk_forward(rules: LotteryRules, draws, contests, strategy: str, params: di
     tiers = {t.hits: 0 for t in rules.prize_tiers}
     base_tiers = {t.hits: 0.0 for t in rules.prize_tiers}
     per_step = []
+    fixed_paid, fixed_missing = 0.0, 0
     n_tickets = []
     ticket_sets = []
     for t in steps:
@@ -111,7 +112,16 @@ def walk_forward(rules: LotteryRules, draws, contests, strategy: str, params: di
                 base_tiers[k] += int((bh == k).sum()) / baseline_reps
         base_prizes.append(float(np.mean(bp)))
         base_best.append(float(np.mean(bb)))
-        per_step.append({"contest": int(contests[t]), "best_hits": int(h.max()), "prizes": sp, "baseline_mean_prizes": base_prizes[-1]})
+        # Prêmios fixos em R$ conforme a regra vigente NAQUELE concurso (sem retroatividade)
+        try:
+            rule = rules.rule_for(contest=int(contests[t]))
+            paid = float(sum(rule.fixed_prizes[k] * int((h == k).sum()) for k in rule.fixed_prizes))
+            fixed_paid += paid
+        except NoRuleInForce:
+            paid = None
+            fixed_missing += 1
+        per_step.append({"contest": int(contests[t]), "best_hits": int(h.max()), "prizes": sp,
+                         "baseline_mean_prizes": base_prizes[-1], "fixed_prizes_brl": paid})
     sp, bp = np.array(strat_prizes, float), np.array(base_prizes, float)
     # Teste de aleatorização condicional: mantém as carteiras realmente geradas
     # pela estratégia e, sob H0, cada concurso é um sorteio uniforme independente.
@@ -131,21 +141,38 @@ def walk_forward(rules: LotteryRules, draws, contests, strategy: str, params: di
     obs = float(sp.sum())
     centre = float(expected.sum())
     p_val = float(((np.abs(null_tot - centre) >= abs(obs - centre) - 1e-9).sum() + 1) / (B + 1))
-    test = {"name": f"Aleatorização condicional ({B} históricos nulos)", "p_value": p_val, "observed_total": obs,
+    if family_size < 1:
+        raise ValueError("family_size deve ser >= 1")
+    test = {"name": f"Aleatorização condicional ({B} históricos nulos)", "p_value": p_val,
+            "family_size": family_size, "p_adj_bonferroni": min(1.0, p_val * family_size), "observed_total": obs,
             "expected_total_exact": centre, "null_p2_5": float(np.quantile(null_tot, 0.025)),
             "null_p97_5": float(np.quantile(null_tot, 0.975))}
-    price = rules.current_price().price_per_combination
     n_steps = len(per_step)
+    # custo por concurso conforme a regra vigente em cada concurso; sem regra -> não contabilizado
+    cost_total, cost_missing = 0.0, 0
+    for st, nt in zip(per_step, n_tickets):
+        try:
+            cost_total += float(rules.rule_for(contest=st["contest"]).price_per_combination) * nt
+        except NoRuleInForce:
+            cost_missing += 1
     se = float(diff.std(ddof=1) / np.sqrt(diff.size)) if diff.size > 1 else None
     params_record = {"strategy": strategy, "params": params, "games": games, "train_size": train_size,
-                     "seed": seed, "baseline_reps": baseline_reps, "max_steps": max_steps, "null_reps": null_reps}
+                     "seed": seed, "baseline_reps": baseline_reps, "max_steps": max_steps, "null_reps": null_reps,
+                     "family_size": family_size}
     return {
         "strategy": strategy,
         "strategy_label": STRATEGIES[strategy],
         "parameters": params_record,
         "parameters_hash": hashlib.sha256(json.dumps(params_record, sort_keys=True).encode()).hexdigest(),
         "test_period": {"first_contest": per_step[0]["contest"], "last_contest": per_step[-1]["contest"], "steps": n_steps},
-        "cost_total": str(price * games * n_steps),
+        "cost_total": f"{cost_total:.2f}",
+        "financial": {
+            "cost_brl": round(cost_total, 2),
+            "fixed_prizes_brl": round(fixed_paid, 2),
+            "contests_without_documented_rule": max(fixed_missing, cost_missing),
+            "note": ("Valores em R$ só para concursos cobertos por regra documentada; 14 e 15 acertos (rateio) "
+                     "não são contabilizados."),
+        },
         "metrics": {
             "strategy": {"mean_prizes_per_contest": float(sp.mean()), "mean_best_hits": float(np.mean(strat_best)), "tier_counts": tiers},
             "baseline_random": {"mean_prizes_per_contest": float(bp.mean()), "mean_best_hits": float(np.mean(base_best)),
@@ -159,7 +186,7 @@ def walk_forward(rules: LotteryRules, draws, contests, strategy: str, params: di
         "per_step": per_step,
         "interpretation": (
             "Diferença compatível com zero: a estratégia não se distingue de carteiras aleatórias de mesmo custo."
-            if test.get("p_value") is None or test["p_value"] >= 0.05 else
+            if test.get("p_adj_bonferroni") is None or test["p_adj_bonferroni"] >= 0.05 else
             "Diferença estatisticamente significativa neste período; requer confirmação em período independente "
             "e não implica retorno financeiro positivo."
         ),

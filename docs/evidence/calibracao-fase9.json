@@ -1,0 +1,136 @@
+{
+  "config": {
+    "draws_per_history": 300,
+    "train_size": 100,
+    "test_steps": 200,
+    "games": 10,
+    "null_reps_per_test": 1000,
+    "alpha": 0.05
+  },
+  "environment": {
+    "python": "3.13.18",
+    "numpy": "2.5.3",
+    "cpus": 2
+  },
+  "backtest_hot": {
+    "rejections": 479,
+    "experiments": 10000,
+    "rate": 0.0479,
+    "ci95_exact": [
+      0.043796602705477757,
+      0.05226918311562507
+    ],
+    "nominal": 0.05,
+    "nominal_inside_ci": true,
+    "p_value_uniformity_ks": 0.041568652011124696,
+    "p_quantiles": {
+      "0.01": 0.008991008991008992,
+      "0.05": 0.05194805194805195,
+      "0.25": 0.2514985014985015,
+      "0.5": 0.5054945054945055,
+      "0.75": 0.7512487512487512
+    }
+  },
+  "backtest_cold": {
+    "rejections": 100,
+    "experiments": 2000,
+    "rate": 0.05,
+    "ci95_exact": [
+      0.04086426771825133,
+      0.06048172208315187
+    ],
+    "nominal": 0.05,
+    "nominal_inside_ci": true
+  },
+  "backtest_random": {
+    "rejections": 103,
+    "experiments": 2000,
+    "rate": 0.0515,
+    "ci95_exact": [
+      0.042227512111792424,
+      0.062113386044627183
+    ],
+    "nominal": 0.05,
+    "nominal_inside_ci": true
+  },
+  "backtest_filters": {
+    "rejections": 120,
+    "experiments": 2000,
+    "rate": 0.06,
+    "ci95_exact": [
+      0.04999323880449456,
+      0.07131931959588415
+    ],
+    "nominal": 0.05,
+    "nominal_inside_ci": true
+  },
+  "backtest_family_of_4": {
+    "fwer_uncorrected": {
+      "rejections": 361,
+      "experiments": 2000,
+      "rate": 0.1805,
+      "ci95_exact": [
+        0.16387216307325236,
+        0.19806993768162606
+      ],
+      "nominal": 0.05,
+      "nominal_inside_ci": false
+    },
+    "fwer_bonferroni": {
+      "rejections": 99,
+      "experiments": 2000,
+      "rate": 0.0495,
+      "ci95_exact": [
+        0.04041037792654773,
+        0.05993731615842642
+      ],
+      "nominal": 0.05,
+      "nominal_inside_ci": true
+    }
+  },
+  "uniformity_test": {
+    "rejections": 517,
+    "experiments": 10000,
+    "rate": 0.0517,
+    "ci95_exact": [
+      0.04744132421213906,
+      0.05622208350056668
+    ],
+    "nominal": 0.05,
+    "nominal_inside_ci": true
+  },
+  "hypothesis_lab_under_h0": {
+    "experiments": 2000,
+    "classifications": {
+      "confirmed": 2,
+      "inconclusive": 8,
+      "no_evidence": 1907,
+      "exploratory": 83
+    },
+    "confirmed_rate": 0.001,
+    "note": "Sob H0, 'confirmado' exige dois testes independentes significativos: taxa esperada ≈ α²/2."
+  },
+  "reproducibility": {
+    "runs": 3,
+    "identical": true,
+    "hash": "f8ee336e2b2db463c2b6409ffe2983348d92a138260aec70bc0ec141c896b992"
+  },
+  "temporal_leakage": {
+    "checked_steps": 200,
+    "history_length_equals_t": true
+  },
+  "elapsed_s": 570.1,
+  "backtest_filters_extended": {
+    "rejections": 422,
+    "experiments": 10000,
+    "rate": 0.0422,
+    "ci95_exact": [
+      0.03834345022965001,
+      0.046325944155546535
+    ],
+    "nominal": 0.05,
+    "nominal_inside_ci": false,
+    "seeds": "100000–109999 (independentes da rodada de 2.000)",
+    "reason": "Rodada inicial (2.000) ficou com o nominal no limite inferior do IC; ampliada para 10.000."
+  }
+}

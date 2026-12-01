@@ -30,9 +30,10 @@ app = FastAPI(
     title="LOTO INTELLIGENCE LAB API",
     version="1.0.0",
     description="Inteligência estatística aplicada às loterias. Probabilidades exatas, análises verificáveis, sem previsões.",
-    docs_url="/api/docs",
-    openapi_url="/api/openapi.json",
-    redoc_url="/api/redoc",
+    # Em produção a documentação interativa só é exposta com ENABLE_API_DOCS=true
+    docs_url="/api/docs" if (not S.is_production or S.enable_api_docs) else None,
+    openapi_url="/api/openapi.json" if (not S.is_production or S.enable_api_docs) else None,
+    redoc_url="/api/redoc" if (not S.is_production or S.enable_api_docs) else None,
 )
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)

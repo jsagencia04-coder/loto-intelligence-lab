@@ -96,6 +96,38 @@ def multiple_bet_report(rules: LotteryRules, picked: int) -> dict:
         "any_prize": _frac(p_any),
         "formula": "P(X=k) = C(15,k)·C(10,n−k) / C(25,n)",
         "method": "Distribuição hipergeométrica exata (aritmética racional).",
+        "fixed_prizes": fixed_prize_expectation(rules, picked),
+    }
+
+
+def fixed_prize_expectation(rules: LotteryRules, picked: int, on=None, contest_type: str = "regular") -> dict:
+    """Valor esperado exato (R$) das faixas de prêmio FIXO para uma aposta de ``picked`` dezenas.
+
+    E[R$] = Σ_x P(X=x) · Σ_j C(x,j)·C(n−x,15−j) · prêmio_fixo(j)
+    Faixas variáveis (14 e 15) dependem do rateio e NÃO entram no cálculo.
+    """
+    from decimal import Decimal
+
+    from app.lotteries.registry import NoRuleInForce
+
+    try:
+        rule = rules.rule_for(on=on, contest_type=contest_type)
+    except NoRuleInForce as e:
+        return {"available": False, "reason": str(e)}
+    dist = hits_distribution(rules, picked)
+    ev = Fraction(0)
+    for x, px in dist.items():
+        counts = multiple_bet_tier_counts(rules, picked, x)
+        ev += px * sum(Fraction(str(rule.fixed_prizes[j])) * counts[j] for j in rule.fixed_prizes)
+    cost = rule.price_per_combination * comb(picked, rules.drawn)
+    return {
+        "available": True,
+        "rule_version": rule.version,
+        "contest_type": contest_type,
+        "expected_fixed_prizes": float(ev),
+        "cost": str(cost),
+        "fixed_return_ratio": float(ev / Fraction(str(cost))),
+        "note": "Inclui apenas prêmios fixos (11, 12 e 13 acertos). 14 e 15 acertos são variáveis (rateio) e não estão incluídos.",
     }
 
 
@@ -177,7 +209,18 @@ def portfolio_exact(rules: LotteryRules, tickets: list[list[int]], max_tickets: 
     for k in sorted(tier_hits, reverse=True):
         at_least[k] = _frac(Fraction(int(best_counts[k:].sum()), total))
     n = len(uniq)
+    from app.lotteries.registry import NoRuleInForce
+
+    try:
+        rule = rules.current_price()
+        fixed_ev = sum(float(rule.fixed_prizes[k]) * tier_hits[k] / total for k in rule.fixed_prizes)
+        fixed = {"available": True, "rule_version": rule.version, "expected_fixed_prizes": fixed_ev,
+                 "fixed_return_ratio": fixed_ev / float(rule.price_per_combination * n),
+                 "note": "Somente faixas fixas (11–13). 14 e 15 acertos dependem do rateio."}
+    except NoRuleInForce as e:
+        fixed = {"available": False, "reason": str(e)}
     return {
+        "fixed_prizes": fixed,
         "tickets": len(tickets),
         "distinct_tickets": n,
         "duplicates_removed": len(tickets) - n,

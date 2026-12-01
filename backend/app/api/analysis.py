@@ -42,10 +42,19 @@ def _cached(key, fn):
     return val
 
 
+def _data_version(db) -> int:
+    """Muda quando uma correção de concurso é aplicada (invalida o cache)."""
+    from sqlalchemy import func, select
+
+    from app.models import DrawRevision
+
+    return int(db.scalar(select(func.count()).select_from(DrawRevision).where(DrawRevision.status == "applied")) or 0)
+
+
 def _run(db, lottery, analysis, last, fn):
     rules = rules_or_404(lottery)
     draws, contests, dates = load_draws(db, lottery, last, min_draws=2)
-    key = (lottery, analysis, last, int(contests[-1]), len(contests))
+    key = (lottery, analysis, last, int(contests[-1]), len(contests), _data_version(db))
     try:
         return _cached(key, lambda: clean(fn(rules, draws, contests=contests, dates=dates)))
     except ValueError as e:
@@ -72,7 +81,7 @@ def overview(lottery: str, last: int | None = None, db: Session = Depends(get_db
                        for c, d, n in list(zip(contests, dates, draws))[-10:][::-1]],
         })
 
-    return _cached((lottery, "overview", last, int(contests[-1]), len(contests)), build)
+    return _cached((lottery, "overview", last, int(contests[-1]), len(contests), _data_version(db)), build)
 
 
 @router.get("/stats/{lottery}/feature/{feature}")
@@ -116,6 +125,24 @@ def table(lottery: str):
                         "valid_from": str(p.valid_from), "source": p.source, "verified_on": str(p.verified_on), "notes": p.notes},
         "bets": [probability.multiple_bet_report(rules, n) for n in range(rules.min_pick, rules.max_pick + 1)],
     })
+
+
+@router.get("/rules/{lottery}")
+def rule_table(lottery: str, db: Session = Depends(get_db)):
+    """Tabela versionada de regras (preço, prêmios fixos, distribuição, fonte, consulta)."""
+    from sqlalchemy import select
+
+    from app.models import RuleVersionRow
+
+    rules = rules_or_404(lottery)
+    stored = {r.version: r.content_hash for r in db.scalars(select(RuleVersionRow).where(RuleVersionRow.lottery == lottery))}
+    return {
+        "lottery": lottery,
+        "versions": [{**rv.as_dict(), "stored_in_db": rv.version in stored, "content_hash": stored.get(rv.version)}
+                     for rv in rules.rule_versions],
+        "special_contests": rules.special_contests,
+        "non_retroactive": "Concursos fora das vigências listadas não recebem valores em R$.",
+    }
 
 
 @router.get("/probability/{lottery}/budget")
@@ -190,6 +217,7 @@ def run_backtest(request: Request, body: BacktestIn, db: Session = Depends(get_d
     draws, contests, _d = load_draws(db, body.lottery, min_draws=body.train_size + 1)
     try:
         return clean(backtest.walk_forward(rules, draws, contests, body.strategy, body.params, body.games,
-                                           body.train_size, body.seed, body.baseline_reps, body.max_steps))
+                                           body.train_size, body.seed, body.baseline_reps, body.max_steps,
+                                           family_size=body.family_size))
     except ValueError as e:
         raise HTTPException(422, str(e)) from e

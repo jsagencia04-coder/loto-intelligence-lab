@@ -15,7 +15,8 @@ backend/            FastAPI + SQLAlchemy + Alembic (Python 3.13)
   app/ai/           camada de IA independente de provedor + LOTO AI ANALYST (tool calling)
   app/lotteries/    regras e tabelas de preço versionadas
   alembic/          migrações (inclui gatilhos de imutabilidade)
-  tests/            60 testes (motor + integração com PostgreSQL real)
+  tests/            81 testes (motor + integração com PostgreSQL real), cobertura 90%
+  scripts/          start.sh, bootstrap, scheduler, calibrate.py (calibração estatística)
 frontend/           Next.js 16 (App Router) + React 19 + TypeScript + Tailwind 4 + Recharts
   app/              landing (/), páginas institucionais, laboratório (/lab/*)
 infra/nginx/        proxy reverso com TLS
@@ -33,7 +34,7 @@ docker compose up -d db            # ou um Postgres local com usuário/banco "lo
 
 # backend
 cd backend
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 export DATABASE_URL=postgresql+psycopg://loto:SENHA@localhost:5432/loto SECRET_KEY=$(python -c "import secrets;print(secrets.token_urlsafe(32))")
 export ADMIN_EMAIL=voce@exemplo.com ADMIN_PASSWORD='uma-senha-longa-aqui'
 sh scripts/start.sh                # migra, cria admin, sobe em :8000  (docs: /api/docs)
@@ -67,8 +68,9 @@ Veja `.env.example`. Segredos (`SECRET_KEY`, `ANTHROPIC_API_KEY`, senhas) ficam 
 |---|---|
 | API da CAIXA | Integração implementada e testada com respostas simuladas no formato oficial. A rede de desenvolvimento não alcança o portal; validar em produção na primeira sincronização. |
 | Anthropic API | Integração pronta; sem `ANTHROPIC_API_KEY`, o assistente responde 503 (nunca simula respostas). |
-| Preço da Lotofácil | R$ 3,50 por combinação, conferido em fontes de imprensa que reproduzem a tabela oficial (nov/2026). Confirmar no portal e a data de início da vigência. |
-| Prêmios fixos 11–13 acertos | Não cadastrados (não validados). Simulações e backtests contam acertos por faixa, não valores em R$. |
+| Regras da Lotofácil | Tabela versionada (regular, final zero, Independência 2026) com preço desde 09/07/2025 (concurso 3439) e prêmios fixos. Percentuais de distribuição vêm de fontes secundárias: confirmar no regulamento oficial. |
 | Textos legais | Privacidade e termos são modelos técnicos; precisam de razão social, CNPJ, DPO e revisão jurídica. |
+
+Auditoria da Fase 9: [docs/AUDITORIA_FASE9.md](docs/AUDITORIA_FASE9.md) · verificação no servidor: `bash scripts/verify_production.sh`.
 
 Implantação: [docs/DEPLOY_VPS.md](docs/DEPLOY_VPS.md). Arquitetura e decisões: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

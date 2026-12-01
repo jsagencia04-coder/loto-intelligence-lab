@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 60 * 12
     cookie_secure: bool = False
     cors_origins: str = "http://localhost:3000"
+    enable_api_docs: bool = False
 
     caixa_api_base: str = "https://servicebus2.caixa.gov.br/portaldeloterias/api"
     caixa_timeout_s: float = 20.0
@@ -40,6 +41,6 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()
-    if s.is_production and s.secret_key in ("change-me", "dev-secret-change-me"):
-        raise RuntimeError("SECRET_KEY padrão não é permitido em produção")
+    if s.is_production and (s.secret_key in ("change-me", "dev-secret-change-me") or len(s.secret_key) < 32):
+        raise RuntimeError("Em produção, SECRET_KEY deve ser aleatória e ter ao menos 32 caracteres")
     return s

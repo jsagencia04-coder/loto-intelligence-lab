@@ -6,7 +6,8 @@ import { parseGames } from "@/components/lab/games";
 import { btn, Card, ErrorBox, input, Loading, PageTitle } from "@/components/lab/ui";
 import { api, fmt, type Prob } from "@/lib/api";
 
-type Bet = { picked: number; simple_combinations: number; cost: string; tiers: { hits: number; label: string; probability: Prob }[]; jackpot: Prob; any_prize: Prob };
+type Fixed = { available: boolean; rule_version?: string; expected_fixed_prizes?: number; fixed_return_ratio?: number; note?: string; reason?: string };
+type Bet = { picked: number; simple_combinations: number; cost: string; fixed_prizes: Fixed; tiers: { hits: number; label: string; probability: Prob }[]; jackpot: Prob; any_prize: Prob };
 type Table = { total_combinations: number; price_table: { version: string; price_per_combination: string; valid_from: string; source: string; verified_on: string; notes: string }; bets: Bet[] };
 type Budget = { budget: string; max_simple_bets: number; options: { picked: number; bets: number; cost: string; simple_combinations: number; jackpot_upper_bound: Prob }[]; note: string };
 type Portfolio = { distinct_tickets: number; duplicates_removed: number; p_at_least: Record<string, Prob>; p_any_prize: Prob; expected_prizes_per_tier: Record<string, number>; jackpot_coverage: Prob; cost: string; method: string; limitations: string };
@@ -26,7 +27,7 @@ export default function Probability() {
           <Card title={`Apostas de ${t.data.bets[0].picked} a ${t.data.bets.at(-1)!.picked} dezenas · universo ${fmt.int(t.data.total_combinations)}`}>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="text-left text-xs text-slate-400"><tr><th className="py-2 pr-3">Dezenas</th><th className="pr-3">Combinações</th><th className="pr-3">Custo</th>{t.data.bets[0].tiers.map((x) => <th key={x.hits} className="pr-3">{x.hits} acertos</th>)}<th>Qualquer prêmio</th></tr></thead>
+                <thead className="text-left text-xs text-slate-400"><tr><th className="py-2 pr-3">Dezenas</th><th className="pr-3">Combinações</th><th className="pr-3">Custo</th>{t.data.bets[0].tiers.map((x) => <th key={x.hits} className="pr-3">{x.hits} acertos</th>)}<th className="pr-3">Qualquer prêmio</th><th>Retorno fixo esperado*</th></tr></thead>
                 <tbody className="tnum">
                   {t.data.bets.map((r) => (
                     <tr key={r.picked} className="border-t border-white/5">
@@ -34,17 +35,20 @@ export default function Probability() {
                       <td className="pr-3">{fmt.int(r.simple_combinations)}</td>
                       <td className="pr-3">{fmt.brl(r.cost)}</td>
                       {r.tiers.map((x) => <td key={x.hits} className="pr-3 text-slate-300">{fmt.oneIn(x.probability)}</td>)}
-                      <td className="text-emerald-300">{fmt.oneIn(r.any_prize)}</td>
+                      <td className="pr-3 text-emerald-300">{fmt.oneIn(r.any_prize)}</td>
+                      <td className="text-gold-soft">{r.fixed_prizes.available ? `${fmt.brl(r.fixed_prizes.expected_fixed_prizes!)} (${fmt.pct(r.fixed_prizes.fixed_return_ratio!, 1)})` : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             <p className="mt-3 font-mono text-xs text-emerald-300">P(X=k) = C(15,k)·C(10,n−k) / C(25,n)</p>
+            <p className="mt-1 text-xs text-slate-400">* Valor esperado exato considerando apenas os prêmios fixos (11, 12 e 13 acertos) da regra vigente; 14 e 15 acertos dependem do rateio e não estão incluídos.</p>
             <p className="mt-2 text-xs text-slate-400">
               Tabela de preços <strong className="text-slate-200">{t.data.price_table.version}</strong> · {fmt.brl(t.data.price_table.price_per_combination)} por combinação · vigência desde {t.data.price_table.valid_from} · verificada em {t.data.price_table.verified_on}. Fonte: {t.data.price_table.source} {t.data.price_table.notes}
             </p>
           </Card>
+          <RulesTable />
           <div className="grid gap-5 lg:grid-cols-2">
             <Card title="Orçamento × cobertura combinatória">
               <label className="text-xs text-slate-400">Orçamento (R$)
@@ -99,6 +103,39 @@ function PortfolioCheck() {
           <p className="text-xs text-slate-400">{res.method} {res.limitations}</p>
         </div>
       )}
+    </Card>
+  );
+}
+
+type RV = { version: string; contest_type_label: string; valid_from: string; valid_to: string | null; from_contest: number | null; to_contest: number | null;
+  price_per_combination: string; fixed_prizes: Record<string, string>; distribution: Record<string, string>; rollover: string; source: string;
+  consulted_on: string; confidence: string; notes: string; stored_in_db: boolean };
+
+function RulesTable() {
+  const { lottery } = useLab();
+  const r = useApi<{ versions: RV[]; non_retroactive: string }>(`/rules/${lottery}`);
+  if (!r.data) return null;
+  return (
+    <Card title="Tabela versionada de regras">
+      <div className="space-y-3">
+        {r.data.versions.map((v) => (
+          <details key={v.version} className="rounded-xl border border-white/10 bg-navy-950/40 p-3">
+            <summary className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <strong className="text-white">{v.contest_type_label}</strong>
+              <span className="text-slate-400">{v.valid_from} → {v.valid_to ?? "vigente"} · concursos {v.from_contest ?? "?"}–{v.to_contest ?? "…"}</span>
+              <span className="tnum text-slate-300">{fmt.brl(v.price_per_combination)} · 11: {fmt.brl(v.fixed_prizes["11"])} · 12: {fmt.brl(v.fixed_prizes["12"])} · 13: {fmt.brl(v.fixed_prizes["13"])}</span>
+            </summary>
+            <dl className="mt-3 grid gap-2 text-xs md:grid-cols-2">
+              <div><dt className="text-slate-500">Distribuição (faixas variáveis)</dt><dd className="text-slate-300">{Object.entries(v.distribution).map(([k, d]) => `${k}: ${d}`).join(" · ")}</dd></div>
+              <div><dt className="text-slate-500">Acúmulo</dt><dd className="text-slate-300">{v.rollover}</dd></div>
+              <div className="md:col-span-2"><dt className="text-slate-500">Fonte · consultada em {v.consulted_on} · {v.confidence.replaceAll("_", " ")}</dt><dd className="text-slate-300">{v.source}</dd></div>
+              {v.notes && <div className="md:col-span-2 text-amber-200/90">{v.notes}</div>}
+              <div className="font-mono text-slate-500">{v.version} {v.stored_in_db ? "· gravada no banco" : "· não sincronizada"}</div>
+            </dl>
+          </details>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-slate-400">{r.data.non_retroactive}</p>
     </Card>
   );
 }

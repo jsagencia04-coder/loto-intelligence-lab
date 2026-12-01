@@ -11,7 +11,7 @@ os.environ["RATE_LIMIT_AUTH"] = "10000/minute"
 os.environ["RATE_LIMIT_LEADS"] = "10000/minute"
 os.environ["RATE_LIMIT_DEFAULT"] = "10000/minute"
 os.environ["RATE_LIMIT_AI"] = "10000/minute"
-os.environ["SECRET_KEY"] = "test-secret-key-123"
+os.environ["SECRET_KEY"] = "test-secret-key-0123456789abcdef-xyz"
 os.environ.pop("ANTHROPIC_API_KEY", None)
 
 import pytest  # noqa: E402

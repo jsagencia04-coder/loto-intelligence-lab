@@ -21,6 +21,12 @@ services:
       DATABASE_URL: postgresql+psycopg://loto:${POSTGRES_PASSWORD}@db:5432/loto
     depends_on:
       db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
 
   scheduler:
     # Atualização automática de resultados: a cada 30 min, das 20h às 23h59 (sorteios às 21h), e às 9h.
@@ -29,8 +35,10 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://loto:${POSTGRES_PASSWORD}@db:5432/loto
-    depends_on: [backend]
+    depends_on:
+      backend: { condition: service_healthy }   # garante migrações aplicadas antes da 1ª sincronização
     entrypoint: ["sh", "scripts/scheduler.sh"]
+    healthcheck: { disable: true }
 
   frontend:
     build:
@@ -45,7 +53,14 @@ services:
         NEXT_PUBLIC_LEGAL_NAME: ${NEXT_PUBLIC_LEGAL_NAME:-}
         NEXT_PUBLIC_DPO_EMAIL: ${NEXT_PUBLIC_DPO_EMAIL:-}
     restart: unless-stopped
-    depends_on: [backend]
+    depends_on:
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   nginx:
     image: nginx:1.27-alpine
@@ -57,7 +72,9 @@ services:
       - ./infra/nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
       - ./infra/certbot/conf:/etc/letsencrypt:ro
       - ./infra/certbot/www:/var/www/certbot:ro
-    depends_on: [frontend, backend]
+    depends_on:
+      frontend: { condition: service_healthy }
+      backend: { condition: service_healthy }
     profiles: ["production"]
 
 volumes:

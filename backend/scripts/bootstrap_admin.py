@@ -1,4 +1,4 @@
-"""Cria o administrador inicial a partir de ADMIN_EMAIL/ADMIN_PASSWORD, se ainda não existir."""
+"""Inicialização: sincroniza a tabela de regras e cria o administrador inicial (ADMIN_EMAIL/ADMIN_PASSWORD)."""
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -6,7 +6,11 @@ from app.db import SessionLocal
 from app.models import User
 from app.security import hash_password
 
+from app.lotteries.sync import sync_rules
+
 s = get_settings()
+with SessionLocal() as db:
+    print("Regras:", sync_rules(db))
 if s.admin_email and s.admin_password:
     if len(s.admin_password) < 12:
         raise SystemExit("ADMIN_PASSWORD deve ter ao menos 12 caracteres")

@@ -129,6 +129,7 @@ class BacktestIn(Strict):
     seed: int = Field(default=0, ge=0)
     baseline_reps: int = Field(default=20, ge=1, le=100)
     max_steps: int = Field(default=300, ge=1, le=2000)
+    family_size: int = Field(default=1, ge=1, le=1000, description="Nº de estratégias comparadas na mesma investigação (Bonferroni)")
 
 
 class RecordIn(Strict):
