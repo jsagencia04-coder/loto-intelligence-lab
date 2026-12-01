@@ -53,7 +53,10 @@ apt-get update -qq
 apt-get install -y -qq ca-certificates curl git ufw openssl >/dev/null
 command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
 systemctl enable --now docker
-ufw allow OpenSSH >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable >/dev/null
+# Em VPS de contêiner (LXC/OpenVZ) o ufw pode não funcionar: não interrompe a instalação.
+SSH_PORT=$(ss -ltnp 2>/dev/null | awk '/sshd/{split($4,a,":"); print a[length(a)]; exit}')
+{ ufw allow "${SSH_PORT:-22}/tcp" && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable; } >/dev/null 2>&1 \
+  || echo "AVISO: firewall ufw indisponível neste servidor; use o firewall do painel do provedor (liberar 80/443 e SSH)."
 
 echo "== Código"
 if [ -n "$SOURCE_TARBALL" ]; then
