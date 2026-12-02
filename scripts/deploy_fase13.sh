@@ -83,7 +83,7 @@ rm -rf "$TMP"
 grep -q '^WORKER_LOTTERIES=' .env || echo 'WORKER_LOTTERIES=all' >> .env
 
 say "4/7 Build das imagens"
-$DC build backend frontend
+$DC build backend frontend scheduler science
 
 say "5/7 Subida (migração 0007 no backend) e espera de healthy"
 $DC up -d backend
