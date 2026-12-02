@@ -56,6 +56,7 @@ $DC exec -T db psql -U loto -d postgres -qc "CREATE DATABASE loto_restore_test" 
 $DC exec -T db pg_restore -U loto -d loto_restore_test --no-owner < "$BK_DIR/loto-pre-fase13-$TS.dump" >/dev/null 2>&1 || true
 N_PROD=$($DC exec -T db psql -U loto -d loto -tAc "select count(*) from draws")
 N_TEST=$($DC exec -T db psql -U loto -d loto_restore_test -tAc "select count(*) from draws")
+N_LF=$($DC exec -T db psql -U loto -d loto -tAc "select count(*) from draws where lottery='lotofacil'")
 $DC exec -T db psql -U loto -d postgres -qc "DROP DATABASE loto_restore_test" >/dev/null
 echo "Concursos na produção: $N_PROD · no backup restaurado: $N_TEST"
 [ "$N_PROD" = "$N_TEST" ] || die "restauração de teste não conferiu"
@@ -109,7 +110,7 @@ echo "health: $(curl -fsS "$BASE/api/health")"
 NL=$(curl -fsS "$BASE/api/lotteries" | python3 -c 'import sys,json; print(sum(1 for x in json.load(sys.stdin) if x["validated"]))')
 [ "$NL" -ge 7 ] || die "esperadas 7 modalidades, API informa $NL"
 N_AFTER=$($DC exec -T db psql -U loto -d loto -tAc "select count(*) from draws where lottery='lotofacil'")
-[ "$N_AFTER" -ge "$N_PROD" ] || die "concursos da Lotofácil diminuíram ($N_PROD -> $N_AFTER)"
+[ "$N_AFTER" -ge "$N_LF" ] || die "concursos da Lotofácil diminuíram ($N_LF -> $N_AFTER)"
 for p in / /planos /lab /lab/resultados /lab/estatistica /metodologia; do
   code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$p"); echo "$p -> $code"; [ "$code" = 200 ] || die "página $p respondeu $code"
 done
