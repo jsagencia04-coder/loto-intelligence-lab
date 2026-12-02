@@ -99,7 +99,13 @@ done
 $DC restart nginx
 
 say "6/7 Verificações"
-curl -fsS "$BASE/api/health" >/dev/null || die "/api/health falhou"
+ok=0
+for i in $(seq 1 36); do  # o nginx acabou de reiniciar: espera até 3 min
+  if curl -fsS "$BASE/api/health" >/dev/null 2>&1 && [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/")" = 200 ]; then ok=1; break; fi
+  sleep 5
+done
+[ "$ok" = 1 ] || die "/api/health falhou"
+echo "health: $(curl -fsS "$BASE/api/health")"
 NL=$(curl -fsS "$BASE/api/lotteries" | python3 -c 'import sys,json; print(sum(1 for x in json.load(sys.stdin) if x["validated"]))')
 [ "$NL" -ge 7 ] || die "esperadas 7 modalidades, API informa $NL"
 N_AFTER=$($DC exec -T db psql -U loto -d loto -tAc "select count(*) from draws where lottery='lotofacil'")
